@@ -1,0 +1,259 @@
+<?php
+/**
+ * Arranque común: configuración, sesión segura, conexión y utilidades.
+ * Lo incluyen tanto las vistas como la API.
+ */
+require_once __DIR__ . '/database.php';
+
+// Nunca mostrar errores en pantalla (podrían revelar rutas o credenciales); van al log
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+ini_set('error_log', LOG_DIR . 'php_errors.log');
+ini_set('zend.exception_ignore_args', '1'); // las trazas no incluyen argumentos (p. ej. la contraseña de mysqli)
+ini_set('session.use_strict_mode', '1');    // rechaza identificadores de sesión que no creó el servidor
+header_remove('X-Powered-By');
+
+if (session_status() === PHP_SESSION_NONE) {
+  session_set_cookie_params([
+    'lifetime' => 0,
+    'path'     => '/',
+    'httponly' => true,
+    'secure'   => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+    'samesite' => 'Lax', // impide que otros sitios envíen POST con la sesión del admin
+  ]);
+  session_start();
+}
+
+require_once __DIR__ . '/i18n.php';
+
+/** Conexión mysqli única, en utf8mb4 y con excepciones. */
+function db()
+{
+  static $conn = null;
+  if ($conn === null) {
+    mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+    $conn = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
+    $conn->set_charset('utf8mb4');
+    $conn->query("SET time_zone = '" . date('P') . "'"); // misma hora que PHP (Bogotá)
+    // Modo estricto solo para esta conexión: error en vez de recortar datos en silencio
+    $conn->query("SET SESSION sql_mode = 'STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
+  }
+  return $conn;
+}
+
+function current_user()
+{
+  return $_SESSION['user'] ?? null;
+}
+
+/** El rol se consulta en la base de datos, así un cambio de rol aplica de inmediato. */
+function is_admin()
+{
+  static $admin = null;
+  if ($admin === null) {
+    $admin = false;
+    $id = (int) ($_SESSION['idusuario'] ?? 0);
+    if ($id > 0) {
+      $stmt = db()->prepare('SELECT rol FROM usuarios WHERE idusuario = ?');
+      $stmt->bind_param('i', $id);
+      $stmt->execute();
+      $row = $stmt->get_result()->fetch_assoc();
+      $admin = $row && $row['rol'] === 'admin';
+    }
+  }
+  return $admin;
+}
+
+function client_ip()
+{
+  return substr($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0', 0, 45);
+}
+
+/** ¿Se superó el máximo de intentos de esta acción desde esta IP en la ventana dada? */
+function too_many_attempts($accion, $max, $segundos)
+{
+  $ip = client_ip();
+  $stmt = db()->prepare('SELECT COUNT(*) FROM intentos WHERE accion = ? AND ip = ? AND creado > NOW() - INTERVAL ? SECOND');
+  $stmt->bind_param('ssi', $accion, $ip, $segundos);
+  $stmt->execute();
+  return (int) $stmt->get_result()->fetch_row()[0] >= $max;
+}
+
+function record_attempt($accion)
+{
+  $ip = client_ip();
+  $stmt = db()->prepare('INSERT INTO intentos (accion, ip) VALUES (?, ?)');
+  $stmt->bind_param('ss', $accion, $ip);
+  $stmt->execute();
+  if (random_int(1, 50) === 1) { // limpieza ocasional de registros viejos
+    db()->query('DELETE FROM intentos WHERE creado < NOW() - INTERVAL 1 DAY');
+  }
+}
+
+function clear_attempts($accion)
+{
+  $ip = client_ip();
+  $stmt = db()->prepare('DELETE FROM intentos WHERE accion = ? AND ip = ?');
+  $stmt->bind_param('ss', $accion, $ip);
+  $stmt->execute();
+}
+
+/** Escapa texto para imprimirlo en HTML. */
+function e($value)
+{
+  return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+}
+
+function whatsapp_link($text = null)
+{
+  $text = $text ?? t(WHATSAPP_TEXT);
+  return 'https://wa.me/' . WHATSAPP_NUMBER . '?text=' . rawurlencode($text);
+}
+
+/**
+ * Valida y guarda una imagen subida. Comprueba el contenido real del archivo
+ * (no la extensión ni el tipo que envía el navegador) y le pone un nombre aleatorio.
+ *
+ * @param array  $file   Elemento de $_FILES (un solo archivo)
+ * @param string $subdir Carpeta dentro de view/assets/images
+ * @return string Nombre del archivo guardado
+ * @throws RuntimeException si el archivo no es válido
+ */
+function save_uploaded_image(array $file, $subdir)
+{
+  if (!isset($file['error']) || $file['error'] !== UPLOAD_ERR_OK) {
+    throw new RuntimeException(t('Error al subir el archivo'));
+  }
+  if ($file['size'] > MAX_UPLOAD_SIZE) {
+    throw new RuntimeException(t('La imagen supera el máximo de 5 MB'));
+  }
+  $finfo = new finfo(FILEINFO_MIME_TYPE);
+  $mime = $finfo->file($file['tmp_name']);
+  if (!isset(ALLOWED_IMAGE_MIME[$mime]) || @getimagesize($file['tmp_name']) === false) {
+    throw new RuntimeException(t('Solo se permiten imágenes JPG, PNG, GIF o WEBP'));
+  }
+
+  $dir = __DIR__ . '/../view/assets/images/' . trim($subdir, '/');
+  if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
+    throw new RuntimeException(t('No se pudo crear la carpeta de imágenes'));
+  }
+
+  $name = bin2hex(random_bytes(8)) . '.' . ALLOWED_IMAGE_MIME[$mime];
+  if (!move_uploaded_file($file['tmp_name'], $dir . '/' . $name)) {
+    throw new RuntimeException(t('No se pudo guardar la imagen'));
+  }
+  return $name;
+}
+
+// --- Captcha (Cloudflare Turnstile) -------------------------------------
+
+function captcha_enabled()
+{
+  return TURNSTILE_SITE_KEY !== '' && TURNSTILE_SECRET !== '';
+}
+
+/** HTML del widget; el script de Cloudflare se incluye una sola vez por página. */
+function captcha_widget()
+{
+  static $scriptIncluido = false;
+  if (!captcha_enabled()) {
+    return '';
+  }
+  $html = '';
+  if (!$scriptIncluido) {
+    $html .= '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>';
+    $scriptIncluido = true;
+  }
+  return $html . '<div class="cf-turnstile mb-3" data-sitekey="' . e(TURNSTILE_SITE_KEY) . '" data-theme="dark" data-language="' . current_lang() . '"></div>';
+}
+
+/** Valida el token del captcha con Cloudflare. Si Cloudflare no responde, se rechaza (falla cerrada). */
+function verify_captcha($token)
+{
+  if (!captcha_enabled()) {
+    return true;
+  }
+  if (!is_string($token) || $token === '' || strlen($token) > 2048) {
+    return false;
+  }
+  $ch = curl_init('https://challenges.cloudflare.com/turnstile/v0/siteverify');
+  $opciones = [
+    CURLOPT_POST           => true,
+    CURLOPT_POSTFIELDS     => http_build_query(['secret' => TURNSTILE_SECRET, 'response' => $token, 'remoteip' => client_ip()]),
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_CONNECTTIMEOUT => 5,
+    CURLOPT_TIMEOUT        => 8,
+  ];
+  if (PHP_OS_FAMILY === 'Windows') {
+    $opciones[CURLOPT_SSL_OPTIONS] = 16; // CURLSSLOPT_NATIVE_CA: usa los certificados raíz de Windows
+  }
+  curl_setopt_array($ch, $opciones);
+  $respuesta = curl_exec($ch);
+  if ($respuesta === false) {
+    logError('Turnstile: ' . curl_error($ch));
+    curl_close($ch);
+    return false;
+  }
+  curl_close($ch);
+  $data = json_decode($respuesta, true);
+  return !empty($data['success']);
+}
+
+// --- Cifrado de datos personales (AES-256-GCM) ---------------------------
+
+const ENC_PREFIX = 'enc1:';
+
+function data_key()
+{
+  $key = base64_decode(DATA_KEY, true);
+  if ($key === false || strlen($key) !== 32) {
+    throw new RuntimeException('DATA_KEY no está configurada o no es válida');
+  }
+  return $key;
+}
+
+/** Cifra un texto. Resultado: "enc1:" + base64(iv[12] + tag[16] + cifrado). */
+function encrypt_field($plain)
+{
+  $plain = (string) $plain;
+  if ($plain === '') {
+    return '';
+  }
+  $iv = random_bytes(12);
+  $tag = '';
+  $cifrado = openssl_encrypt($plain, 'aes-256-gcm', data_key(), OPENSSL_RAW_DATA, $iv, $tag, ENC_PREFIX);
+  if ($cifrado === false) {
+    throw new RuntimeException('No se pudo cifrar el dato');
+  }
+  return ENC_PREFIX . base64_encode($iv . $tag . $cifrado);
+}
+
+/** Descifra un valor de encrypt_field(). Los datos antiguos sin cifrar se devuelven tal cual. */
+function decrypt_field($stored)
+{
+  $stored = (string) $stored;
+  if (strpos($stored, ENC_PREFIX) !== 0) {
+    return $stored;
+  }
+  $raw = base64_decode(substr($stored, strlen(ENC_PREFIX)), true);
+  if ($raw === false || strlen($raw) < 29) {
+    return '';
+  }
+  $plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', data_key(), OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16), ENC_PREFIX);
+  if ($plain === false) {
+    logError('decrypt_field: dato alterado o DATA_KEY incorrecta');
+    return '';
+  }
+  return $plain;
+}
+
+/** Calcula la edad a partir de una fecha Y-m-d. Devuelve null si la fecha no es válida. */
+function calcular_edad($fecha)
+{
+  $fecha = (string) $fecha;
+  $d = DateTime::createFromFormat('Y-m-d', $fecha);
+  if (!$d || $d->format('Y-m-d') !== $fecha) {
+    return null;
+  }
+  return $d->diff(new DateTime('today'))->y;
+}

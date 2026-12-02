@@ -1,0 +1,214 @@
+<?php
+require_once __DIR__ . '/conectApi.php';
+
+// --- Definición de campos ------------------------------------------------
+
+// Datos de texto libre (columna => longitud máxima)
+const MODEL_TEXT_FIELDS = [
+  'firstNameModel' => 60, 'secondNameModel' => 60, 'firstLastNameModel' => 60, 'secondLastNameModel' => 60,
+  'birthday' => 10, 'telefono' => 30, 'correo' => 120, 'sexo' => 20, 'pais' => 60,
+  'departamento' => 80, 'municipio' => 80, 'localidad' => 80, 'documentType' => 10, 'document' => 20,
+  'estatura' => 20, 'peso' => 20, 'contextura' => 30, 'colorPiel' => 30, 'tallaPantalon' => 20,
+  'tallaBrasier' => 20, 'tipoBusto' => 30, 'colorCabello' => 30, 'largoCabello' => 30,
+  'formaCabello' => 30, 'colorOjos' => 30, 'velloPubico' => 30, 'tatuajes' => 30, 'perforaciones' => 5,
+  'perfil' => 3000,
+];
+
+// Servicios Sí/No
+const MODEL_SERVICE_FIELDS = [
+  'besos', 'anal', 'posicion', 'cif', 'cim', 'handjob', 'groupSex', 'masaje', 'striptease',
+  'garganta', 'oralNatural', 'atencionMujeres', 'atencionParejas', 'besoNegro',
+];
+
+const MODEL_IMAGE_FIELDS = [
+  'imagen0', 'imagen1', 'imagen2', 'imagen3', 'imagen4',
+  'imagen5', 'imagen6', 'imagen7', 'imagen8', 'imagen9',
+];
+
+// Lo único que ve un visitante (nada de documento, teléfono, correo ni nombres reales)
+const MODEL_PUBLIC_FIELDS = [
+  'idModel', 'name', 'money', 'municipio', 'pais', 'estatura', 'contextura', 'colorPiel',
+  'tallaBrasier', 'tallaPantalon', 'tipoBusto', 'colorCabello', 'largoCabello', 'formaCabello',
+  'colorOjos', 'tatuajes', 'perforaciones', 'perfil',
+];
+
+/** Deja solo los campos públicos y cambia la fecha de nacimiento por la edad. */
+function public_model(array $row)
+{
+  $fields = array_merge(MODEL_PUBLIC_FIELDS, MODEL_SERVICE_FIELDS, MODEL_IMAGE_FIELDS);
+  $out = array_intersect_key($row, array_flip($fields));
+  $out['edad'] = calcular_edad($row['birthday'] ?? '');
+  return $out;
+}
+
+/** Ruta de imagen subida por uploadimages.php (evita rutas arbitrarias desde el formulario público). */
+function valid_model_image($path)
+{
+  return $path === '' || (
+    strpos($path, '..') === false &&
+    preg_match('#^\.?/?assets/images/models/[A-Za-z0-9_/-]+\.(jpg|jpeg|png|gif|webp)$#i', $path)
+  );
+}
+
+/** Recoge y valida los datos del cuerpo JSON. */
+function read_model_data(array $data, $publicForm)
+{
+  $values = [];
+  foreach (MODEL_TEXT_FIELDS as $field => $max) {
+    $values[$field] = str_field($data, $field, $max);
+  }
+  foreach (MODEL_SERVICE_FIELDS as $field) {
+    $values[$field] = yes_no($data, $field);
+  }
+  foreach (MODEL_IMAGE_FIELDS as $field) {
+    $values[$field] = str_field($data, $field, 255);
+    if ($publicForm && !valid_model_image($values[$field])) {
+      json_out(['success' => 0, 'error' => t('Imagen no válida')], 422);
+    }
+  }
+
+  if ($values['correo'] !== '' && !filter_var($values['correo'], FILTER_VALIDATE_EMAIL)) {
+    json_out(['success' => 0, 'error' => t('El correo no es válido')], 422);
+  }
+  if (!in_array($values['perforaciones'], ['', 'Si', 'No'], true)) {
+    $values['perforaciones'] = '';
+  }
+
+  if ($publicForm) {
+    foreach (['firstNameModel' => 'El nombre', 'telefono' => 'El teléfono', 'correo' => 'El correo'] as $f => $label) {
+      if ($values[$f] === '') {
+        json_out(['success' => 0, 'error' => t('{campo} es obligatorio', ['{campo}' => t($label)])], 422);
+      }
+    }
+    $edad = calcular_edad($values['birthday']);
+    if ($edad === null) {
+      json_out(['success' => 0, 'error' => t('La fecha de nacimiento no es válida')], 422);
+    }
+    if ($edad < EDAD_MINIMA) {
+      json_out(['success' => 0, 'error' => t('Debes ser mayor de {edad} años para registrarte', ['{edad}' => EDAD_MINIMA])], 422);
+    }
+  } elseif ($values['birthday'] !== '' && calcular_edad($values['birthday']) === null) {
+    json_out(['success' => 0, 'error' => t('La fecha de nacimiento no es válida')], 422);
+  }
+  // La columna es DATE: vacía se guarda como NULL
+  if ($values['birthday'] === '') {
+    $values['birthday'] = null;
+  }
+  // El documento de identidad se guarda cifrado (AES-256-GCM)
+  $values['document'] = encrypt_field($values['document']);
+  return $values;
+}
+
+function bind_types(array $values)
+{
+  $types = '';
+  foreach ($values as $v) {
+    $types .= is_int($v) ? 'i' : 's';
+  }
+  return $types;
+}
+
+// --- Rutas ---------------------------------------------------------------
+
+// Consultar una modelo
+if (isset($_GET['consultar'])) {
+  $id = (int) $_GET['consultar'];
+  $sql = is_admin()
+    ? 'SELECT * FROM modelos WHERE idModel = ?'
+    : 'SELECT * FROM modelos WHERE idModel = ? AND activo = 1';
+  $stmt = $conexionBD->prepare($sql);
+  $stmt->bind_param('i', $id);
+  $stmt->execute();
+  $row = $stmt->get_result()->fetch_assoc();
+  if (!$row) {
+    json_out(['success' => 0, 'error' => t('Modelo no encontrada')], 404);
+  }
+  if (is_admin()) {
+    $row['document'] = decrypt_field($row['document']);
+    json_out($row);
+  }
+  json_out(public_model($row));
+}
+
+// Registro público desde "Trabaja con nosotros" (queda inactiva hasta que el admin la apruebe)
+if (isset($_GET['insertar'])) {
+  require_post();
+  if (too_many_attempts('registro_modelo', 5, 3600)) {
+    json_out(['success' => 0, 'error' => t('Has enviado demasiados registros. Inténtalo más tarde.')], 429);
+  }
+  $data = json_input();
+  // Ley 1581 de 2012: autorización expresa para tratar datos personales
+  if (empty($data['autorizaDatos'])) {
+    json_out(['success' => 0, 'error' => t('Debes aceptar la política de tratamiento de datos')], 422);
+  }
+  $values = read_model_data($data, true);
+  if (!verify_captcha($data['captcha'] ?? '')) {
+    json_out(['success' => 0, 'error' => t('No pudimos verificar que no eres un robot. Inténtalo de nuevo.')], 422);
+  }
+  $values = array_merge(['activo' => 0, 'money' => 0, 'name' => 'Asignar Nombre', 'autorizaDatos' => date('Y-m-d H:i:s')], $values);
+  record_attempt('registro_modelo');
+
+  $cols = array_keys($values);
+  $sql = 'INSERT INTO modelos (`' . implode('`,`', $cols) . '`) VALUES (' . rtrim(str_repeat('?,', count($cols)), ',') . ')';
+  $stmt = $conexionBD->prepare($sql);
+  $params = array_values($values);
+  $stmt->bind_param(bind_types($params), ...$params);
+  $stmt->execute();
+  json_out(['success' => 1, 'id' => $conexionBD->insert_id]);
+}
+
+// A partir de aquí todo es solo para administradores
+if (isset($_GET['actualizar'])) {
+  require_post();
+  require_admin_api();
+  $data = json_input();
+  $id = (int) $_GET['actualizar'];
+  $values = read_model_data($data, false);
+  $values = array_merge([
+    'activo' => !empty($data['activo']) ? 1 : 0,
+    'money'  => max(0, (int) ($data['money'] ?? 0)),
+    'name'   => str_field($data, 'name', 60),
+  ], $values);
+
+  $set = implode(', ', array_map(function ($c) { return "`$c` = ?"; }, array_keys($values)));
+  $stmt = $conexionBD->prepare("UPDATE modelos SET $set WHERE idModel = ?");
+  $params = array_values($values);
+  $params[] = $id;
+  $stmt->bind_param(bind_types($params), ...$params);
+  $stmt->execute();
+  json_out(['success' => 1]);
+}
+
+if (isset($_GET['activar'])) {
+  require_post();
+  require_admin_api();
+  $data = json_input();
+  $id = (int) $_GET['activar'];
+  $activo = !empty($data['activo']) ? 1 : 0;
+  $stmt = $conexionBD->prepare('UPDATE modelos SET activo = ? WHERE idModel = ?');
+  $stmt->bind_param('ii', $activo, $id);
+  $stmt->execute();
+  json_out(['success' => 1, 'activo' => $activo]);
+}
+
+if (isset($_GET['borrar'])) {
+  require_post();
+  require_admin_api();
+  $id = (int) $_GET['borrar'];
+  $stmt = $conexionBD->prepare('DELETE FROM modelos WHERE idModel = ?');
+  $stmt->bind_param('i', $id);
+  $stmt->execute();
+  json_out(['success' => 1]);
+}
+
+// Listado completo para el panel de administración
+if (isset($_GET['admin'])) {
+  require_admin_api();
+  $rows = $conexionBD->query('SELECT idModel, name, money, municipio, activo FROM modelos ORDER BY idModel DESC')
+    ->fetch_all(MYSQLI_ASSOC);
+  json_out($rows);
+}
+
+// Listado público: solo modelos activas y solo datos públicos
+$rows = $conexionBD->query('SELECT * FROM modelos WHERE activo = 1 ORDER BY idModel DESC')->fetch_all(MYSQLI_ASSOC);
+json_out(array_map('public_model', $rows));

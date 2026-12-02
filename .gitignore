@@ -1,0 +1,16 @@
+# Credenciales y datos sensibles
+config/credentials.php
+*.TXT
+*.txt
+*.rar
+*.zip
+*.sql.bak
+
+# Logs y fotos subidas por usuarios
+logs/*.log
+view/assets/images/models/registro_*/
+
+# Fotos de las modelos (datos personales: se suben al servidor, no a git)
+view/assets/images/models/*
+!view/assets/images/models/.gitkeep
+
