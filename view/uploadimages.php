@@ -19,11 +19,15 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || empty($_FILES['files']['name'])) {
 }
 
 // Evita que alguien llene el disco: máximo 10 envíos de fotos por hora por IP
+// (los administradores, que editan fotos desde el panel, no tienen este límite)
 try {
-  if (too_many_attempts('subida_fotos', 10, 3600)) {
-    responder(['error' => t('Has subido demasiadas fotos. Inténtalo más tarde.')], 429);
+  $esAdmin = is_admin();
+  if (!$esAdmin) {
+    if (too_many_attempts('subida_fotos', 10, 3600)) {
+      responder(['error' => t('Has subido demasiadas fotos. Inténtalo más tarde.')], 429);
+    }
+    record_attempt('subida_fotos');
   }
-  record_attempt('subida_fotos');
 } catch (Throwable $e) {
   logError('uploadimages: ' . $e->getMessage());
   responder(['error' => t('Error en el servidor')], 500);
@@ -31,7 +35,7 @@ try {
 
 $files = $_FILES['files'];
 $total = min(count($files['name']), 10); // máximo 10 fotos por perfil
-$subdir = 'models/registro_' . date('Ym');
+$subdir = 'models/' . ($esAdmin ? 'panel_' : 'registro_') . date('Ym');
 $guardadas = [];
 $errores = [];
 

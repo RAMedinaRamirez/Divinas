@@ -32,12 +32,33 @@ const MODEL_PUBLIC_FIELDS = [
   'colorOjos', 'tatuajes', 'perforaciones', 'perfil',
 ];
 
-/** Deja solo los campos públicos y cambia la fecha de nacimiento por la edad. */
+/**
+ * Edad que se muestra en el sitio (la real solo la ve el administrador):
+ * 34 o más: -7 · de 28 a 33: -5 · de 24 a 27: -3 · menos de 24: sin cambio.
+ */
+function edad_publicada($edad)
+{
+  if ($edad === null) {
+    return null;
+  }
+  if ($edad >= 34) {
+    return $edad - 7;
+  }
+  if ($edad >= 28) {
+    return $edad - 5;
+  }
+  if ($edad >= 24) {
+    return $edad - 3;
+  }
+  return $edad;
+}
+
+/** Deja solo los campos públicos y cambia la fecha de nacimiento por la edad publicada. */
 function public_model(array $row)
 {
   $fields = array_merge(MODEL_PUBLIC_FIELDS, MODEL_SERVICE_FIELDS, MODEL_IMAGE_FIELDS);
   $out = array_intersect_key($row, array_flip($fields));
-  $out['edad'] = calcular_edad($row['birthday'] ?? '');
+  $out['edad'] = edad_publicada(calcular_edad($row['birthday'] ?? ''));
   return $out;
 }
 
@@ -145,7 +166,13 @@ if (isset($_GET['insertar'])) {
   if (!verify_captcha($data['captcha'] ?? '')) {
     json_out(['success' => 0, 'error' => t('No pudimos verificar que no eres un robot. Inténtalo de nuevo.')], 422);
   }
-  $values = array_merge(['activo' => 0, 'money' => 0, 'name' => 'Asignar Nombre', 'autorizaDatos' => date('Y-m-d H:i:s')], $values);
+  // Nombre artístico y tarifa sugeridos por la modelo; el admin los revisa antes de publicar
+  $nombreArtistico = str_field($data, 'name', 60);
+  if ($nombreArtistico === '') {
+    json_out(['success' => 0, 'error' => t('{campo} es obligatorio', ['{campo}' => t('El nombre artístico')])], 422);
+  }
+  $tarifa = min(100000000, max(0, (int) ($data['money'] ?? 0)));
+  $values = array_merge(['activo' => 0, 'money' => $tarifa, 'name' => $nombreArtistico, 'autorizaDatos' => date('Y-m-d H:i:s')], $values);
   record_attempt('registro_modelo');
 
   $cols = array_keys($values);

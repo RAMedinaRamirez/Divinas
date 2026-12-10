@@ -170,6 +170,75 @@ tbody.addEventListener("change", (e) => {
 for (let i = 0; i < 10; i++) {
   campo("imagen" + i).addEventListener("change", () => actualizarPreview(i));
 }
+
+// ---------- Subir / reemplazar / quitar fotos ----------
+
+async function subirArchivos(files) {
+  const fd = new FormData();
+  files.forEach((f) => fd.append("files[]", f));
+  const res = await fetch("uploadimages.php", { method: "POST", body: fd, credentials: "same-origin" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "No se pudieron subir las fotos");
+  if (data.errors && data.errors.length) notify("Algunas fotos no se subieron: " + data.errors.join(" · "), "error");
+  return data.files || [];
+}
+
+function ponerImagen(i, ruta) {
+  campo("imagen" + i).value = ruta;
+  actualizarPreview(i);
+}
+
+async function conCarga(fn) {
+  modalEl.classList.add("pe-none");
+  modalEl.style.opacity = "0.7";
+  try {
+    await fn();
+  } catch (e) {
+    notify(e.message || "Error al subir las fotos", "error");
+  } finally {
+    modalEl.classList.remove("pe-none");
+    modalEl.style.opacity = "";
+  }
+}
+
+// Varias fotos a la vez: ocupan los espacios vacíos (empezando por la portada, imagen 1)
+const inputSubirFotos = document.getElementById("editSubirFotos");
+inputSubirFotos.addEventListener("change", () => conCarga(async () => {
+  const orden = [1, 0, 2, 3, 4, 5, 6, 7, 8, 9];
+  const libres = orden.filter((i) => !campo("imagen" + i).value.trim());
+  const files = Array.from(inputSubirFotos.files || []);
+  inputSubirFotos.value = "";
+  if (!files.length) return;
+  if (!libres.length) {
+    notify("No hay espacios libres: quita o reemplaza alguna foto.", "error");
+    return;
+  }
+  if (files.length > libres.length) notify(`Solo hay ${libres.length} espacio(s) libre(s); se subirán las primeras.`, "error");
+  const rutas = await subirArchivos(files.slice(0, libres.length));
+  rutas.forEach((ruta, k) => ponerImagen(libres[k], ruta));
+  if (rutas.length) notify(`${rutas.length} foto(s) agregada(s). Pulsa “Guardar cambios” para aplicarlas.`);
+}));
+
+form.addEventListener("change", (e) => {
+  const input = e.target.closest("input[type=file][data-slot]");
+  if (!input) return;
+  const i = Number(input.dataset.slot);
+  const files = Array.from(input.files || []);
+  input.value = "";
+  if (!files.length) return;
+  conCarga(async () => {
+    const rutas = await subirArchivos(files.slice(0, 1));
+    if (rutas.length) {
+      ponerImagen(i, rutas[0]);
+      notify(`Imagen ${i} actualizada. Pulsa “Guardar cambios” para aplicarla.`);
+    }
+  });
+});
+
+form.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-quitar]");
+  if (btn) ponerImagen(Number(btn.dataset.quitar), "");
+});
 [buscar, filtroEstado].forEach((el) => el.addEventListener("input", pintarTabla));
 
 leer();

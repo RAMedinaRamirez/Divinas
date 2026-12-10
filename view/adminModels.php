@@ -123,7 +123,14 @@ $o = OPCIONES_MODELO;
         </div>
 
         <div class="glass-card form-card">
-          <h6 class="form-section-title"><i class="bi bi-images"></i>Imágenes <small class="text-muted-soft fw-normal ms-2">(la imagen 1 es la portada)</small></h6>
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h6 class="form-section-title mb-0"><i class="bi bi-images"></i>Imágenes <small class="text-muted-soft fw-normal ms-2">(la imagen 1 es la portada)</small></h6>
+            <label class="btn btn-gold btn-sm mb-0" for="editSubirFotos" id="btnSubirFotos">
+              <i class="bi bi-cloud-arrow-up me-1"></i>Agregar fotos
+              <input type="file" id="editSubirFotos" class="d-none" accept="image/jpeg,image/png,image/gif,image/webp" multiple>
+            </label>
+          </div>
+          <p class="small text-muted-soft">“Agregar fotos” llena los espacios vacíos. Con los botones de cada imagen puedes reemplazarla o quitarla. Los cambios se guardan al pulsar “Guardar cambios”. JPG, PNG, GIF o WEBP de máximo 5 MB.</p>
           <div class="row g-3">
             <?php for ($i = 0; $i < 10; $i++): ?>
               <div class="col-md-6">
@@ -131,7 +138,14 @@ $o = OPCIONES_MODELO;
                   <img src="" alt="" class="d-none flex-shrink-0 border" id="previewImagen<?= $i ?>" style="width:48px;height:48px;object-fit:cover;border-radius:8px">
                   <div class="flex-fill">
                     <label for="editimagen<?= $i ?>" class="form-label mb-1">Imagen <?= $i ?></label>
-                    <input type="text" class="form-control form-control-sm" id="editimagen<?= $i ?>" maxlength="255" placeholder="assets/images/models/...">
+                    <div class="input-group input-group-sm">
+                      <input type="text" class="form-control" id="editimagen<?= $i ?>" maxlength="255" placeholder="assets/images/models/...">
+                      <label class="btn btn-ghost mb-0" for="editArchivo<?= $i ?>" title="Subir / reemplazar foto" aria-label="Subir o reemplazar imagen <?= $i ?>">
+                        <i class="bi bi-upload"></i>
+                        <input type="file" id="editArchivo<?= $i ?>" class="d-none" data-slot="<?= $i ?>" accept="image/jpeg,image/png,image/gif,image/webp">
+                      </label>
+                      <button type="button" class="btn btn-outline-danger" data-quitar="<?= $i ?>" title="Quitar foto" aria-label="Quitar imagen <?= $i ?>"><i class="bi bi-x-lg"></i></button>
+                    </div>
                   </div>
                 </div>
               </div>

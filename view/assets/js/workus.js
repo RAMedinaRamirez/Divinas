@@ -127,6 +127,8 @@ $("workusForm").addEventListener("submit", async (e) => {
 
   const datos = {};
   CAMPOS_TEXTO.forEach((id) => { datos[id] = $(id).value.trim(); });
+  datos.name = $("name").value.trim();
+  datos.money = Math.max(0, Math.round(Number($("money").value) || 0));
   CAMPOS_SERVICIO.forEach((id) => { datos[id] = $(id).checked ? "Si" : "No"; });
   // Se guarda el nombre del departamento (no su id) para que sea legible en el panel
   const dep = $("departamento");

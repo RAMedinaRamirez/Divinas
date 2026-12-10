@@ -51,6 +51,23 @@ $o = OPCIONES_MODELO;
       </div>
 
       <div class="glass-card form-card">
+        <h2 class="form-section-title"><i class="bi bi-megaphone"></i><?= te('Perfil artístico') ?></h2>
+        <div class="row g-3">
+          <?php
+          text_field('name', te('Nombre artístico') . $req, 'col-md-6', 'text', 'maxlength="60" required placeholder="' . te('El nombre con el que aparecerás en el sitio') . '"');
+          ?>
+          <div class="col-md-6">
+            <label for="money" class="form-label"><?= te('Tarifa sugerida por hora (COP)') ?></label>
+            <div class="input-group">
+              <span class="input-group-text">$</span>
+              <input type="number" class="form-control" id="money" min="0" max="100000000" step="1000" inputmode="numeric" placeholder="<?= te('Ej. 250000') ?>">
+            </div>
+          </div>
+        </div>
+        <p class="small text-muted-soft mt-2 mb-0"><?= te('La agencia revisará el nombre y la tarifa antes de publicar tu perfil.') ?></p>
+      </div>
+
+      <div class="glass-card form-card">
         <h2 class="form-section-title"><i class="bi bi-person-arms-up"></i><?= te('Cuerpo') ?></h2>
         <div class="row g-3">
           <?php
