@@ -616,6 +616,30 @@ img {
   -webkit-user-drag: none;
 }
 
+/* Videos en la galería: dejan libre la parte de abajo para los indicadores
+   y las flechas no tapan la barra de controles del video */
+.model-gallery .carousel-item video {
+  display: block;
+  width: 100%;
+  height: calc(100% - 36px);
+  max-height: calc(80vh - 36px);
+  background: #000;
+}
+
+.model-gallery .carousel-control-prev,
+.model-gallery .carousel-control-next {
+  bottom: 96px;
+}
+
+.model-card .video-tag {
+  position: absolute;
+  top: 0.85rem;
+  left: 0.85rem;
+  z-index: 1;
+  background: rgba(0, 0, 0, 0.6);
+  gap: 0.3rem;
+}
+
 .model-gallery .carousel-indicators [data-bs-target] {
   width: 8px;
   height: 8px;
@@ -946,26 +970,147 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: none;
 }
 
-.photo-previews {
+/* Fotos y videos de la modelo (galeriaMedia.js) */
+.media-list-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 1.25rem 0 0;
+}
+
+.media-list-title i {
+  color: var(--gold);
+}
+
+.media-list-title small {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.media-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 0.75rem;
-  margin-top: 1rem;
+  margin: 0.75rem 0 0;
   padding: 0;
   list-style: none;
 }
 
-.photo-previews li {
+.media-grid:empty {
+  display: none;
+}
+
+.media-thumb {
+  position: relative;
   aspect-ratio: 3 / 4;
   border-radius: var(--radius-sm);
   overflow: hidden;
   border: 1px solid var(--border);
+  background: #000;
 }
 
-.photo-previews img {
+.media-thumb img,
+.media-thumb video {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
+}
+
+.media-thumb:first-child:not(.is-loading) {
+  border-color: var(--gold);
+}
+
+.media-btn {
+  position: absolute;
+  top: 0.4rem;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+  font-size: 0.95rem;
+  transition: background-color .15s ease, transform .15s ease;
+}
+
+.media-btn:hover,
+.media-btn:focus-visible {
+  transform: scale(1.08);
+}
+
+.media-btn-delete {
+  right: 0.4rem;
+}
+
+.media-btn-delete:hover,
+.media-btn-delete:focus-visible {
+  background: var(--danger);
+}
+
+.media-btn-cover {
+  left: 0.4rem;
+}
+
+.media-btn-cover:hover,
+.media-btn-cover:focus-visible {
+  background: var(--gold);
+  color: #000;
+}
+
+.media-badge {
+  position: absolute;
+  left: 0.4rem;
+  top: 0.4rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  color: var(--gold-light);
+  font-size: 0.75rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.media-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+.media-loading small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.media-progress span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--gold);
+  transition: width .2s ease;
 }
 
 /* Login / registro */

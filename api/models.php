@@ -20,10 +20,12 @@ const MODEL_SERVICE_FIELDS = [
   'garganta', 'oralNatural', 'atencionMujeres', 'atencionParejas', 'besoNegro',
 ];
 
+// 12 fotos (imagen1 es la portada) y 3 videos
 const MODEL_IMAGE_FIELDS = [
-  'imagen0', 'imagen1', 'imagen2', 'imagen3', 'imagen4',
-  'imagen5', 'imagen6', 'imagen7', 'imagen8', 'imagen9',
+  'imagen0', 'imagen1', 'imagen2', 'imagen3', 'imagen4', 'imagen5',
+  'imagen6', 'imagen7', 'imagen8', 'imagen9', 'imagen10', 'imagen11',
 ];
+const MODEL_VIDEO_FIELDS = ['video0', 'video1', 'video2'];
 
 // Lo único que ve un visitante (nada de documento, teléfono, correo ni nombres reales)
 const MODEL_PUBLIC_FIELDS = [
@@ -56,23 +58,49 @@ function edad_publicada($edad)
 /** Deja solo los campos públicos y cambia la fecha de nacimiento por la edad publicada. */
 function public_model(array $row)
 {
-  $fields = array_merge(MODEL_PUBLIC_FIELDS, MODEL_SERVICE_FIELDS, MODEL_IMAGE_FIELDS);
+  $fields = array_merge(MODEL_PUBLIC_FIELDS, MODEL_SERVICE_FIELDS, MODEL_IMAGE_FIELDS, MODEL_VIDEO_FIELDS);
   $out = array_intersect_key($row, array_flip($fields));
   $out['edad'] = edad_publicada(calcular_edad($row['birthday'] ?? ''));
   return $out;
 }
 
-/** Ruta de imagen subida por uploadimages.php (evita rutas arbitrarias desde el formulario público). */
-function valid_model_image($path)
+/** Rutas de fotos y videos guardadas en una fila de la tabla modelos. */
+function model_media(array $row)
 {
-  return $path === '' || (
-    strpos($path, '..') === false &&
-    preg_match('#^\.?/?assets/images/models/[A-Za-z0-9_/-]+\.(jpg|jpeg|png|gif|webp)$#i', $path)
-  );
+  $rutas = [];
+  foreach (array_merge(MODEL_IMAGE_FIELDS, MODEL_VIDEO_FIELDS) as $f) {
+    $v = trim((string) ($row[$f] ?? ''));
+    if ($v !== '' && $v !== 'n/a') {
+      $rutas[] = $v;
+    }
+  }
+  return array_values(array_unique($rutas));
 }
 
-/** Recoge y valida los datos del cuerpo JSON. */
-function read_model_data(array $data, $publicForm)
+/** Borra del disco los archivos que ya no usa ninguna modelo. */
+function delete_unused_media(mysqli $db, array $rutas)
+{
+  if (!$rutas) {
+    return;
+  }
+  $cols = array_merge(MODEL_IMAGE_FIELDS, MODEL_VIDEO_FIELDS);
+  $where = implode(' OR ', array_map(function ($c) { return "`$c` = ?"; }, $cols));
+  $stmt = $db->prepare("SELECT COUNT(*) FROM modelos WHERE $where");
+  foreach ($rutas as $ruta) {
+    $params = array_fill(0, count($cols), $ruta);
+    $stmt->bind_param(str_repeat('s', count($cols)), ...$params);
+    $stmt->execute();
+    if ((int) $stmt->get_result()->fetch_row()[0] === 0) {
+      delete_model_media($ruta);
+    }
+  }
+}
+
+/**
+ * Recoge y valida los datos del cuerpo JSON.
+ * $existentes: rutas que la modelo ya tenía guardadas (el admin puede conservarlas aunque sean antiguas).
+ */
+function read_model_data(array $data, $publicForm, array $existentes = [])
 {
   $values = [];
   foreach (MODEL_TEXT_FIELDS as $field => $max) {
@@ -81,10 +109,19 @@ function read_model_data(array $data, $publicForm)
   foreach (MODEL_SERVICE_FIELDS as $field) {
     $values[$field] = yes_no($data, $field);
   }
-  foreach (MODEL_IMAGE_FIELDS as $field) {
-    $values[$field] = str_field($data, $field, 255);
-    if ($publicForm && !valid_model_image($values[$field])) {
-      json_out(['success' => 0, 'error' => t('Imagen no válida')], 422);
+  // Fotos y videos: solo rutas subidas con uploadimages.php. En el registro público,
+  // además, solo las subidas en esta misma sesión (nadie puede usar fotos ajenas).
+  $media = ['imagen' => MODEL_IMAGE_FIELDS, 'video' => MODEL_VIDEO_FIELDS];
+  foreach ($media as $tipo => $campos) {
+    foreach ($campos as $field) {
+      $v = str_field($data, $field, 255);
+      $values[$field] = $v;
+      if ($v === '' || in_array($v, $existentes, true)) {
+        continue;
+      }
+      if (!valid_model_media($v, $tipo) || ($publicForm && !in_array($v, session_uploads(), true))) {
+        json_out(['success' => 0, 'error' => t($tipo === 'video' ? 'Video no válido' : 'Imagen no válida')], 422);
+      }
     }
   }
 
@@ -181,6 +218,8 @@ if (isset($_GET['insertar'])) {
   $params = array_values($values);
   $stmt->bind_param(bind_types($params), ...$params);
   $stmt->execute();
+  // Ya forman parte del perfil: dejan de poder borrarse desde el formulario
+  array_map('forget_upload', model_media($values));
   json_out(['success' => 1, 'id' => $conexionBD->insert_id]);
 }
 
@@ -190,7 +229,15 @@ if (isset($_GET['actualizar'])) {
   require_admin_api();
   $data = json_input();
   $id = (int) $_GET['actualizar'];
-  $values = read_model_data($data, false);
+  $stmt = $conexionBD->prepare('SELECT * FROM modelos WHERE idModel = ?');
+  $stmt->bind_param('i', $id);
+  $stmt->execute();
+  $actual = $stmt->get_result()->fetch_assoc();
+  if (!$actual) {
+    json_out(['success' => 0, 'error' => t('Modelo no encontrada')], 404);
+  }
+  $antes = model_media($actual);
+  $values = read_model_data($data, false, $antes);
   $values = array_merge([
     'activo' => !empty($data['activo']) ? 1 : 0,
     'money'  => max(0, (int) ($data['money'] ?? 0)),
@@ -203,6 +250,9 @@ if (isset($_GET['actualizar'])) {
   $params[] = $id;
   $stmt->bind_param(bind_types($params), ...$params);
   $stmt->execute();
+  // Las fotos y videos que el admin quitó se borran del disco
+  delete_unused_media($conexionBD, array_diff($antes, model_media($values)));
+  array_map('forget_upload', model_media($values));
   json_out(['success' => 1]);
 }
 
@@ -222,9 +272,17 @@ if (isset($_GET['borrar'])) {
   require_post();
   require_admin_api();
   $id = (int) $_GET['borrar'];
+  $stmt = $conexionBD->prepare('SELECT * FROM modelos WHERE idModel = ?');
+  $stmt->bind_param('i', $id);
+  $stmt->execute();
+  $fila = $stmt->get_result()->fetch_assoc();
   $stmt = $conexionBD->prepare('DELETE FROM modelos WHERE idModel = ?');
   $stmt->bind_param('i', $id);
   $stmt->execute();
+  // Sus fotos y videos se borran del disco (si ninguna otra modelo los usa)
+  if ($fila) {
+    delete_unused_media($conexionBD, model_media($fila));
+  }
   json_out(['success' => 1]);
 }
 

@@ -101,14 +101,8 @@ $o = OPCIONES_MODELO;
       </div>
 
       <div class="glass-card form-card">
-        <h2 class="form-section-title"><i class="bi bi-images"></i><?= te('Fotos') ?></h2>
-        <label class="dropzone d-block" id="dropzone" for="archivos">
-          <i class="bi bi-cloud-arrow-up"></i>
-          <p class="mb-1 mt-2 fw-medium"><?= te('Arrastra tus fotos aquí o haz clic para elegirlas') ?></p>
-          <p class="small text-muted-soft mb-0"><?= te('Hasta 10 imágenes JPG, PNG, GIF o WEBP de máximo 5 MB cada una') ?></p>
-          <input type="file" id="archivos" accept="image/jpeg,image/png,image/gif,image/webp" multiple>
-        </label>
-        <ul class="photo-previews" id="fotos"></ul>
+        <h2 class="form-section-title"><i class="bi bi-images"></i><?= te('Fotos y videos') ?></h2>
+        <?php media_uploader('galeria'); ?>
       </div>
 
       <div class="form-check mb-4">
@@ -127,5 +121,6 @@ $o = OPCIONES_MODELO;
 </section>
 
 <script>window.EDAD_MINIMA = <?= (int) EDAD_MINIMA ?>;</script>
+<script src="assets/js/galeriaMedia.js"></script>
 <script src="assets/js/workus.js"></script>
 <?php include_once 'foot.php'; ?>

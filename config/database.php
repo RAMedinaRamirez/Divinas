@@ -33,6 +33,16 @@ define('ALLOWED_IMAGE_MIME', [
   'image/webp' => 'webp',
 ]);
 
+// Fotos y videos de las modelos
+define('MAX_FOTOS_MODELO', 12);
+define('MAX_VIDEOS_MODELO', 3);
+define('MAX_VIDEO_SIZE', 50 * 1024 * 1024); // 50 MB
+define('ALLOWED_VIDEO_MIME', [
+  'video/mp4'       => 'mp4',
+  'video/webm'      => 'webm',
+  'video/quicktime' => 'mov',
+]);
+
 // Edad mínima para registrarse como modelo
 define('EDAD_MINIMA', 18);
 

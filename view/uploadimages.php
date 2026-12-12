@@ -1,7 +1,11 @@
 <?php
 /**
- * Sube las fotos del formulario "Trabaja con nosotros".
- * Devuelve un JSON con las rutas guardadas (relativas a /view).
+ * Sube las fotos y videos de las modelos (formulario "Trabaja con nosotras" y panel de administración).
+ *
+ *   POST files[]      -> guarda los archivos y devuelve {files: [{path, tipo}], errors: [...]}
+ *   POST borrar=ruta  -> borra un archivo subido en esta misma sesión (aún no guardado en la modelo)
+ *
+ * Las rutas devueltas son relativas a /view.
  */
 require_once __DIR__ . '/../config/app.php';
 
@@ -14,40 +18,90 @@ function responder($data, $code = 200)
   exit();
 }
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' || empty($_FILES['files']['name'])) {
+/** Convierte valores de php.ini como "64M" a bytes. */
+function ini_bytes($valor)
+{
+  $valor = trim((string) $valor);
+  $n = (int) $valor;
+  switch (strtolower(substr($valor, -1))) {
+    case 'g': $n *= 1024;
+    // no break
+    case 'm': $n *= 1024;
+    // no break
+    case 'k': $n *= 1024;
+  }
+  return $n;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+  responder(['error' => t('Método no permitido')], 405);
+}
+
+// --- Borrar un archivo recién subido ----------------------------------------
+if (isset($_POST['borrar'])) {
+  $ruta = (string) $_POST['borrar'];
+  if (!in_array($ruta, session_uploads(), true)) {
+    responder(['error' => t('No puedes borrar este archivo')], 403);
+  }
+  delete_model_media($ruta);
+  forget_upload($ruta);
+  responder(['success' => 1]);
+}
+
+// Si el archivo supera post_max_size, PHP descarta todo el envío y $_FILES llega vacío
+if (empty($_FILES['files']['name'])) {
+  $largo = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+  if ($largo > 0 && $largo > ini_bytes(ini_get('post_max_size'))) {
+    responder(['error' => t('El archivo es demasiado grande')], 413);
+  }
   responder(['error' => t('No se recibió ningún archivo')], 400);
 }
 
-// Evita que alguien llene el disco: máximo 10 envíos de fotos por hora por IP
-// (los administradores, que editan fotos desde el panel, no tienen este límite)
+$files = $_FILES['files'];
+$nombres = (array) $files['name'];
+$total = min(count($nombres), MAX_FOTOS_MODELO + MAX_VIDEOS_MODELO);
+
+// Evita que alguien llene el disco: máximo 40 archivos por hora por IP
+// (los administradores, que editan desde el panel, no tienen este límite)
 try {
   $esAdmin = is_admin();
-  if (!$esAdmin) {
-    if (too_many_attempts('subida_fotos', 10, 3600)) {
-      responder(['error' => t('Has subido demasiadas fotos. Inténtalo más tarde.')], 429);
-    }
-    record_attempt('subida_fotos');
+  if (!$esAdmin && too_many_attempts('subida_fotos', 40, 3600)) {
+    responder(['error' => t('Has subido demasiados archivos. Inténtalo más tarde.')], 429);
   }
 } catch (Throwable $e) {
   logError('uploadimages: ' . $e->getMessage());
   responder(['error' => t('Error en el servidor')], 500);
 }
 
-$files = $_FILES['files'];
-$total = min(count($files['name']), 10); // máximo 10 fotos por perfil
 $subdir = 'models/' . ($esAdmin ? 'panel_' : 'registro_') . date('Ym');
 $guardadas = [];
 $errores = [];
+$finfo = new finfo(FILEINFO_MIME_TYPE);
 
 for ($i = 0; $i < $total; $i++) {
   $file = [
-    'name'     => $files['name'][$i],
-    'tmp_name' => $files['tmp_name'][$i],
-    'error'    => $files['error'][$i],
-    'size'     => $files['size'][$i],
+    'name'     => is_array($files['name']) ? $files['name'][$i] : $files['name'],
+    'tmp_name' => is_array($files['tmp_name']) ? $files['tmp_name'][$i] : $files['tmp_name'],
+    'error'    => is_array($files['error']) ? $files['error'][$i] : $files['error'],
+    'size'     => is_array($files['size']) ? $files['size'][$i] : $files['size'],
   ];
   try {
-    $guardadas[] = 'assets/images/' . $subdir . '/' . save_uploaded_image($file, $subdir);
+    if (in_array($file['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+      throw new RuntimeException(t('El archivo es demasiado grande'));
+    }
+    $mime = $file['error'] === UPLOAD_ERR_OK ? (string) $finfo->file($file['tmp_name']) : '';
+    if (strpos($mime, 'video/') === 0) {
+      $ruta = 'assets/videos/' . $subdir . '/' . save_uploaded_video($file, $subdir);
+      $tipo = 'video';
+    } else {
+      $ruta = 'assets/images/' . $subdir . '/' . save_uploaded_image($file, $subdir);
+      $tipo = 'imagen';
+    }
+    $guardadas[] = ['path' => $ruta, 'tipo' => $tipo];
+    remember_upload($ruta);
+    if (!$esAdmin) {
+      record_attempt('subida_fotos');
+    }
   } catch (RuntimeException $e) {
     $errores[] = $file['name'] . ': ' . $e->getMessage();
   }

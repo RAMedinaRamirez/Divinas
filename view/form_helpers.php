@@ -46,6 +46,38 @@ function text_field($id, $label, $col = 'col-md-6 col-lg-3', $type = 'text', $ex
   echo '<input type="' . e($type) . '" class="form-control" id="' . e($id) . '" ' . $extra . '></div>';
 }
 
+/**
+ * Zona para subir fotos y videos con sus miniaturas (la maneja assets/js/galeriaMedia.js).
+ * Se usa en el registro (workus.php) y en el panel (adminModels.php).
+ */
+function media_uploader($id)
+{
+  $limites = [
+    'maxFotos'  => MAX_FOTOS_MODELO,
+    'maxVideos' => MAX_VIDEOS_MODELO,
+    'maxFoto'   => MAX_UPLOAD_SIZE,
+    'maxVideo'  => MAX_VIDEO_SIZE,
+  ];
+  $accept = implode(',', array_merge(array_keys(ALLOWED_IMAGE_MIME), array_keys(ALLOWED_VIDEO_MIME), ['.mov']));
+  $fid = e($id . 'Archivos');
+  ?>
+  <div class="media-uploader" id="<?= e($id) ?>">
+    <label class="dropzone d-block" for="<?= $fid ?>">
+      <i class="bi bi-cloud-arrow-up"></i>
+      <p class="mb-1 mt-2 fw-medium"><?= te('Arrastra tus fotos y videos aquí o haz clic para elegirlos') ?></p>
+      <p class="small text-muted-soft mb-0"><?= te('Hasta {fotos} fotos (JPG, PNG, GIF o WEBP, máx. 5 MB) y {videos} videos (MP4, WEBM o MOV, máx. 50 MB)', ['{fotos}' => MAX_FOTOS_MODELO, '{videos}' => MAX_VIDEOS_MODELO]) ?></p>
+      <input type="file" id="<?= $fid ?>" accept="<?= e($accept) ?>" multiple>
+    </label>
+    <p class="small text-muted-soft mt-2 mb-0" data-contador></p>
+    <h3 class="media-list-title d-none" data-titulo="fotos"><i class="bi bi-images"></i><?= te('Fotos') ?> <small><?= te('(la primera es la portada; usa la estrella para cambiarla)') ?></small></h3>
+    <ul class="media-grid" data-lista="fotos"></ul>
+    <h3 class="media-list-title d-none" data-titulo="videos"><i class="bi bi-camera-video"></i><?= te('Videos') ?></h3>
+    <ul class="media-grid" data-lista="videos"></ul>
+  </div>
+  <script>window.MEDIA_LIMITS = <?= json_encode($limites) ?>;</script>
+  <?php
+}
+
 /** Cuadrícula de interruptores Sí/No para los servicios. */
 function service_switches($prefix = '')
 {

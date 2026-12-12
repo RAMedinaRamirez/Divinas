@@ -145,6 +145,81 @@ function save_uploaded_image(array $file, $subdir)
   return $name;
 }
 
+/**
+ * Valida y guarda un video subido (MP4, WEBM o MOV), comprobando su contenido real.
+ *
+ * @param array  $file   Elemento de $_FILES (un solo archivo)
+ * @param string $subdir Carpeta dentro de view/assets/videos
+ * @return string Nombre del archivo guardado
+ * @throws RuntimeException si el archivo no es válido
+ */
+function save_uploaded_video(array $file, $subdir)
+{
+  if (!isset($file['error']) || $file['error'] !== UPLOAD_ERR_OK) {
+    throw new RuntimeException(t('Error al subir el archivo'));
+  }
+  if ($file['size'] > MAX_VIDEO_SIZE) {
+    throw new RuntimeException(t('El video supera el máximo de 50 MB'));
+  }
+  $finfo = new finfo(FILEINFO_MIME_TYPE);
+  $mime = $finfo->file($file['tmp_name']);
+  if (!isset(ALLOWED_VIDEO_MIME[$mime])) {
+    throw new RuntimeException(t('Solo se permiten videos MP4, WEBM o MOV'));
+  }
+
+  $dir = __DIR__ . '/../view/assets/videos/' . trim($subdir, '/');
+  if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
+    throw new RuntimeException(t('No se pudo crear la carpeta de videos'));
+  }
+
+  $name = bin2hex(random_bytes(8)) . '.' . ALLOWED_VIDEO_MIME[$mime];
+  if (!move_uploaded_file($file['tmp_name'], $dir . '/' . $name)) {
+    throw new RuntimeException(t('No se pudo guardar el video'));
+  }
+  return $name;
+}
+
+/**
+ * ¿Es una ruta de foto ($tipo = 'imagen') o video ($tipo = 'video') de modelo, relativa a /view?
+ * Evita que se guarden rutas arbitrarias o que se salga de la carpeta de modelos.
+ */
+function valid_model_media($path, $tipo)
+{
+  $patron = $tipo === 'video'
+    ? '#^\.?/?assets/videos/models/[A-Za-z0-9_/-]+\.(mp4|webm|mov)$#i'
+    : '#^\.?/?assets/images/models/[A-Za-z0-9_/-]+\.(jpg|jpeg|png|gif|webp)$#i';
+  return strpos($path, '..') === false && (bool) preg_match($patron, $path);
+}
+
+/** Borra del disco una foto o video de modelo (solo dentro de las carpetas de modelos). */
+function delete_model_media($path)
+{
+  $tipo = strpos(ltrim($path, './'), 'assets/videos/') === 0 ? 'video' : 'imagen';
+  if (!valid_model_media($path, $tipo)) {
+    return false;
+  }
+  $archivo = __DIR__ . '/../view/' . ltrim(preg_replace('#^\./#', '', $path), '/');
+  return is_file($archivo) && @unlink($archivo);
+}
+
+/** Archivos subidos en esta sesión (para que solo quien los subió pueda usarlos o borrarlos). */
+function session_uploads()
+{
+  return $_SESSION['subidas_modelo'] ?? [];
+}
+
+function remember_upload($path)
+{
+  $lista = session_uploads();
+  $lista[] = $path;
+  $_SESSION['subidas_modelo'] = array_slice($lista, -60);
+}
+
+function forget_upload($path)
+{
+  $_SESSION['subidas_modelo'] = array_values(array_diff(session_uploads(), [$path]));
+}
+
 // --- Captcha (Cloudflare Turnstile) -------------------------------------
 
 function captcha_enabled()

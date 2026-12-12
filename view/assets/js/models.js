@@ -40,14 +40,18 @@ const filtroCiudad = document.getElementById("filtroCiudad");
 const orden = document.getElementById("orden");
 const contador = document.getElementById("contador");
 
+// La portada es imagen1; se muestra primero y sin repetir fotos
 function imagenes(m) {
-  return Array.from({ length: 10 }, (_, i) => m["imagen" + i]).filter((src) => src && src !== "n/a");
+  const orden = [1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  return [...new Set(orden.map((i) => m["imagen" + i]))].filter((src) => src && src !== "n/a");
+}
+
+function videos(m) {
+  return [m.video0, m.video1, m.video2].filter((src) => src && src !== "n/a");
 }
 
 function portada(m) {
-  const imgs = imagenes(m);
-  // Históricamente la portada era imagen1; si no existe se usa la primera disponible
-  return m.imagen1 && m.imagen1 !== "n/a" ? m.imagen1 : imgs[0] || "";
+  return imagenes(m)[0] || "";
 }
 
 function render() {
@@ -80,6 +84,7 @@ function render() {
           <span class="no-photo"><i class="bi bi-person"></i></span>
           ${img ? `<img src="${esc(img)}" alt="${esc(m.name)}" loading="lazy" draggable="false" onerror="this.remove()">` : ""}
           ${Number(m.money) ? `<span class="chip chip-gold price-tag">${esc(formatCOP(m.money))}</span>` : ""}
+          ${videos(m).length ? `<span class="chip video-tag" title="${esc(t("Tiene videos"))}"><i class="bi bi-camera-video-fill"></i>${videos(m).length}</span>` : ""}
           <div class="overlay-info">
             <h3 class="model-name">${esc(m.name)}</h3>
             <div class="meta">
@@ -112,13 +117,20 @@ async function abrirModelo(id) {
 
   try {
     const m = await api("api/models.php?consultar=" + Number(id));
-    const imgs = imagenes(m);
-    const slides = imgs.map((src, i) => `
+    // Fotos primero y luego los videos, todos en el mismo carrusel
+    const fotos = imagenes(m);
+    const imgs = fotos.map((src) => ({ src, video: false })).concat(videos(m).map((src) => ({ src, video: true })));
+    const etiqueta = (it, i) => it.video
+      ? t("Video {n}", { n: i - fotos.length + 1 })
+      : t("Foto {n}", { n: i + 1 });
+    const slides = imgs.map((it, i) => `
       <div class="carousel-item ${i === 0 ? "active" : ""}">
-        <img src="${esc(src)}" alt="${esc(m.name)} - ${esc(t("Foto {n}", { n: i + 1 }))}" draggable="false">
+        ${it.video
+          ? `<video src="${esc(it.src)}" controls playsinline preload="metadata" aria-label="${esc(m.name)} - ${esc(etiqueta(it, i))}"></video>`
+          : `<img src="${esc(it.src)}" alt="${esc(m.name)} - ${esc(etiqueta(it, i))}" draggable="false">`}
       </div>`).join("");
     const indicadores = imgs.length > 1
-      ? `<div class="carousel-indicators">${imgs.map((_, i) => `<button type="button" data-bs-target="#galeriaModelo" data-bs-slide-to="${i}" ${i === 0 ? 'class="active" aria-current="true"' : ""} aria-label="${esc(t("Foto {n}", { n: i + 1 }))}"></button>`).join("")}</div>`
+      ? `<div class="carousel-indicators">${imgs.map((it, i) => `<button type="button" data-bs-target="#galeriaModelo" data-bs-slide-to="${i}" ${i === 0 ? 'class="active" aria-current="true"' : ""} aria-label="${esc(etiqueta(it, i))}"></button>`).join("")}</div>`
       : "";
     const controles = imgs.length > 1
       ? `<button class="carousel-control-prev" type="button" data-bs-target="#galeriaModelo" data-bs-slide="prev"><span class="carousel-control-prev-icon" aria-hidden="true"></span><span class="visually-hidden">${esc(t("Anterior"))}</span></button>
@@ -178,6 +190,11 @@ async function abrirModelo(id) {
       </div>`;
   }
 }
+
+// Un video deja de sonar al pasar a otra diapositiva o al cerrar el perfil
+const pausarVideos = () => document.querySelectorAll("#modelModal video").forEach((v) => v.pause());
+document.getElementById("modelModal").addEventListener("slide.bs.carousel", pausarVideos);
+document.getElementById("modelModal").addEventListener("hidden.bs.modal", pausarVideos);
 
 view.addEventListener("click", (e) => {
   const card = e.target.closest(".model-card");

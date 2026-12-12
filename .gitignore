@@ -13,4 +13,5 @@ view/assets/images/models/registro_*/
 # Fotos de las modelos (datos personales: se suben al servidor, no a git)
 view/assets/images/models/*
 !view/assets/images/models/.gitkeep
+view/assets/videos/models/
 
