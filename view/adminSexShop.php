@@ -94,5 +94,5 @@ include_once 'head.php';
   </div>
 </div>
 
-<script src="assets/js/adminSexShop.js"></script>
+<script src="<?= asset('assets/js/adminSexShop.js') ?>"></script>
 <?php include_once 'foot.php'; ?>

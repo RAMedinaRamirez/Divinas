@@ -40,5 +40,5 @@ include_once 'head.php';
   </div>
 </section>
 
-<script src="assets/js/contact.js"></script>
+<script src="<?= asset('assets/js/contact.js') ?>"></script>
 <?php include_once 'foot.php'; ?>

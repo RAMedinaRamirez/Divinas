@@ -142,6 +142,6 @@ $o = OPCIONES_MODELO;
   </div>
 </div>
 
-<script src="assets/js/galeriaMedia.js"></script>
-<script src="assets/js/adminModel.js"></script>
+<script src="<?= asset('assets/js/galeriaMedia.js') ?>"></script>
+<script src="<?= asset('assets/js/adminModel.js') ?>"></script>
 <?php include_once 'foot.php'; ?>

@@ -79,5 +79,5 @@ include_once 'head.php';
   </div>
 </div>
 
-<script src="assets/js/adminServices.js"></script>
+<script src="<?= asset('assets/js/adminServices.js') ?>"></script>
 <?php include_once 'foot.php'; ?>

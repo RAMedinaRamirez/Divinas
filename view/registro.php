@@ -75,5 +75,5 @@ $error = $errores[$_GET['error'] ?? ''] ?? null;
   </div>
 </section>
 
-<script src="assets/js/registro.js"></script>
+<script src="<?= asset('assets/js/registro.js') ?>"></script>
 <?php include_once 'foot.php'; ?>

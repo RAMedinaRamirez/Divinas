@@ -98,6 +98,16 @@ function clear_attempts($accion)
   $stmt->execute();
 }
 
+/**
+ * Ruta de un CSS/JS de view/assets con su fecha de modificación (?v=...),
+ * para que el navegador descargue la versión nueva después de cada despliegue.
+ */
+function asset($ruta)
+{
+  $archivo = __DIR__ . '/../view/' . $ruta;
+  return e($ruta) . (is_file($archivo) ? '?v=' . filemtime($archivo) : '');
+}
+
 /** Escapa texto para imprimirlo en HTML. */
 function e($value)
 {

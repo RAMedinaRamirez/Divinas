@@ -67,6 +67,6 @@
 
 <div class="toast-container position-fixed top-0 end-0 p-3" id="toastContainer" style="z-index: 2100"></div>
 
-<script src="assets/js/main.js"></script>
+<script src="<?= asset('assets/js/main.js') ?>"></script>
 </body>
 </html>

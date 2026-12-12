@@ -117,26 +117,6 @@ async function abrirModelo(id) {
 
   try {
     const m = await api("api/models.php?consultar=" + Number(id));
-    // Fotos primero y luego los videos, todos en el mismo carrusel
-    const fotos = imagenes(m);
-    const imgs = fotos.map((src) => ({ src, video: false })).concat(videos(m).map((src) => ({ src, video: true })));
-    const etiqueta = (it, i) => it.video
-      ? t("Video {n}", { n: i - fotos.length + 1 })
-      : t("Foto {n}", { n: i + 1 });
-    const slides = imgs.map((it, i) => `
-      <div class="carousel-item ${i === 0 ? "active" : ""}">
-        ${it.video
-          ? `<video src="${esc(it.src)}" controls playsinline preload="metadata" aria-label="${esc(m.name)} - ${esc(etiqueta(it, i))}"></video>`
-          : `<img src="${esc(it.src)}" alt="${esc(m.name)} - ${esc(etiqueta(it, i))}" draggable="false">`}
-      </div>`).join("");
-    const indicadores = imgs.length > 1
-      ? `<div class="carousel-indicators">${imgs.map((it, i) => `<button type="button" data-bs-target="#galeriaModelo" data-bs-slide-to="${i}" ${i === 0 ? 'class="active" aria-current="true"' : ""} aria-label="${esc(etiqueta(it, i))}"></button>`).join("")}</div>`
-      : "";
-    const controles = imgs.length > 1
-      ? `<button class="carousel-control-prev" type="button" data-bs-target="#galeriaModelo" data-bs-slide="prev"><span class="carousel-control-prev-icon" aria-hidden="true"></span><span class="visually-hidden">${esc(t("Anterior"))}</span></button>
-         <button class="carousel-control-next" type="button" data-bs-target="#galeriaModelo" data-bs-slide="next"><span class="carousel-control-next-icon" aria-hidden="true"></span><span class="visually-hidden">${esc(t("Siguiente"))}</span></button>`
-      : "";
-
     const detalles = DETALLES.map(([key, label, fmt]) => {
       const valor = fmt ? fmt(m[key]) : t(String(m[key] ?? "").trim()); // los valores se guardan en español
       return valor ? `<div class="detail-item"><span>${esc(t(label))}</span><strong>${esc(valor)}</strong></div>` : "";
@@ -147,29 +127,23 @@ async function abrirModelo(id) {
 
     modalView.innerHTML = `
       <div class="modal-body">
+        <button type="button" class="pg-close" data-bs-dismiss="modal" aria-label="${esc(t("Cerrar"))}"><i class="bi bi-x-lg"></i></button>
         <div class="row g-0">
-          <div class="col-lg-6">
-            <div class="model-gallery">
-              ${imgs.length
-                ? `<div id="galeriaModelo" class="carousel slide" data-bs-ride="false">${indicadores}<div class="carousel-inner">${slides}</div>${controles}</div>`
-                : '<div class="h-100 d-flex align-items-center justify-content-center text-muted-soft" style="min-height:inherit"><i class="bi bi-image" style="font-size:3rem"></i></div>'}
-            </div>
+          <div class="col-lg-7">
+            <div class="pg" id="perfilGaleria"></div>
           </div>
-          <div class="col-lg-6">
+          <div class="col-lg-5">
             <div class="model-details">
-              <div class="d-flex justify-content-between align-items-start gap-3">
-                <div>
-                  <span class="eyebrow mb-1">${esc(t("Perfil"))}</span>
-                  <h2 id="modelModalTitle">${esc(m.name)}</h2>
-                  ${m.municipio ? `<span class="text-muted-soft"><i class="bi bi-geo-alt me-1"></i>${esc(m.municipio)}</span>` : ""}
-                </div>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="${esc(t("Cerrar"))}"></button>
+              <div class="model-head">
+                <span class="eyebrow mb-1">${esc(t("Perfil"))}</span>
+                <h2 id="modelModalTitle">${esc(m.name)}</h2>
+                ${m.municipio ? `<span class="text-muted-soft"><i class="bi bi-geo-alt me-1"></i>${esc(m.municipio)}</span>` : ""}
               </div>
               <div class="mt-3"><span class="chip chip-gold"><i class="bi bi-clock"></i>${esc(formatCOP(m.money))} / ${esc(t("hora"))}</span></div>
               ${detalles ? `<div class="detail-grid">${detalles}</div>` : ""}
               ${servicios ? `<h3 class="subheading">${esc(t("Servicios"))}</h3><div class="services-list">${servicios}</div>` : ""}
               ${m.perfil ? `<h3 class="subheading">${esc(t("Algo sobre mí"))}</h3><p class="bio">${esc(m.perfil)}</p>` : ""}
-              <div class="d-flex flex-column flex-sm-row gap-2 mt-4">
+              <div class="model-cta d-flex flex-column flex-sm-row gap-2">
                 <a class="btn btn-whatsapp flex-fill" target="_blank" rel="noopener"
                    href="${esc(waLink(t("Hola {nombre}, te encontré en divinasvip.com y me gustaría reservar contigo un servicio", { nombre: m.name })))}">
                   <i class="bi bi-whatsapp me-2"></i>${esc(t("Reservar por WhatsApp"))}
@@ -180,6 +154,7 @@ async function abrirModelo(id) {
           </div>
         </div>
       </div>`;
+    galeria = new GaleriaPerfil(document.getElementById("perfilGaleria"), m);
   } catch (e) {
     console.error(e);
     modalView.innerHTML = `
@@ -191,10 +166,158 @@ async function abrirModelo(id) {
   }
 }
 
-// Un video deja de sonar al pasar a otra diapositiva o al cerrar el perfil
-const pausarVideos = () => document.querySelectorAll("#modelModal video").forEach((v) => v.pause());
-document.getElementById("modelModal").addEventListener("slide.bs.carousel", pausarVideos);
-document.getElementById("modelModal").addEventListener("hidden.bs.modal", pausarVideos);
+// ---------- Galería del perfil ----------
+// Visor grande con flechas, contador y pantalla completa; pestañas Fotos / Videos;
+// tira de miniaturas abajo. Se navega con clic, flechas del teclado o deslizando el dedo.
+
+let galeria = null;
+
+class GaleriaPerfil {
+  constructor(root, m) {
+    this.root = root;
+    this.nombre = m.name;
+    this.items = {
+      fotos: imagenes(m).map((src) => ({ src, video: false })),
+      videos: videos(m).map((src) => ({ src, video: true })),
+    };
+    this.tab = this.items.fotos.length ? "fotos" : "videos";
+    this.i = 0;
+    this.render();
+
+    root.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-pg]");
+      if (!b) return;
+      const accion = b.dataset.pg;
+      if (accion === "prev") this.ir(this.i - 1);
+      if (accion === "next") this.ir(this.i + 1);
+      if (accion === "thumb") this.ir(Number(b.dataset.i));
+      if (accion === "tab") this.cambiarTab(b.dataset.tab);
+      if (accion === "full") this.pantallaCompleta();
+    });
+
+    // Deslizar con el dedo en celulares (no en videos, para no chocar con sus controles)
+    const stage = root.querySelector(".pg-stage");
+    let x0 = null;
+    stage.addEventListener("touchstart", (e) => {
+      x0 = e.target.closest("video") ? null : e.touches[0].clientX;
+    }, { passive: true });
+    stage.addEventListener("touchend", (e) => {
+      if (x0 === null) return;
+      const dx = e.changedTouches[0].clientX - x0;
+      if (Math.abs(dx) > 40) this.ir(this.i + (dx < 0 ? 1 : -1));
+      x0 = null;
+    });
+  }
+
+  get lista() {
+    return this.items[this.tab];
+  }
+
+  etiqueta(it, i) {
+    return t(it.video ? "Video {n}" : "Foto {n}", { n: i + 1 });
+  }
+
+  ir(i) {
+    const n = this.lista.length;
+    if (!n) return;
+    this.i = (i + n) % n; // al pasar la última vuelve a la primera
+    this.pintarVisor();
+    this.marcarMiniatura();
+  }
+
+  cambiarTab(tab) {
+    if (tab === this.tab || !this.items[tab].length) return;
+    this.tab = tab;
+    this.i = 0;
+    this.render();
+  }
+
+  pantallaCompleta() {
+    const stage = this.root.querySelector(".pg-stage");
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
+  }
+
+  pausar() {
+    this.root.querySelectorAll("video").forEach((v) => v.pause());
+  }
+
+  render() {
+    const { fotos, videos: vids } = this.items;
+    if (!fotos.length && !vids.length) {
+      this.root.innerHTML = `<div class="pg-empty"><i class="bi bi-image"></i>${esc(t("Sin fotos por ahora"))}</div>`;
+      return;
+    }
+    const tab = (id, icono, texto, n) => `
+      <button type="button" class="pg-tab ${this.tab === id ? "active" : ""}" data-pg="tab" data-tab="${id}"
+              role="tab" aria-selected="${this.tab === id}" ${n ? "" : "disabled"}>
+        <i class="bi ${icono}"></i>${esc(t(texto))}<span class="pg-tab-count">${n}</span>
+      </button>`;
+    const varios = this.lista.length > 1;
+
+    this.root.innerHTML = `
+      ${vids.length ? `<div class="pg-tabs" role="tablist" aria-label="${esc(t("Galería"))}">
+        ${tab("fotos", "bi-images", "Fotos", fotos.length)}
+        ${tab("videos", "bi-play-circle-fill", "Videos", vids.length)}
+      </div>` : ""}
+      <div class="pg-stage">
+        <div class="pg-media"></div>
+        ${varios ? `
+          <button type="button" class="pg-nav pg-prev" data-pg="prev" aria-label="${esc(t("Anterior"))}"><i class="bi bi-chevron-left"></i></button>
+          <button type="button" class="pg-nav pg-next" data-pg="next" aria-label="${esc(t("Siguiente"))}"><i class="bi bi-chevron-right"></i></button>` : ""}
+        <span class="pg-counter" aria-live="polite"></span>
+        <button type="button" class="pg-full" data-pg="full" aria-label="${esc(t("Pantalla completa"))}" title="${esc(t("Pantalla completa"))}"><i class="bi bi-arrows-fullscreen"></i></button>
+      </div>
+      ${varios ? `<div class="pg-thumbs">${this.lista.map((it, i) => `
+        <button type="button" class="pg-thumb" data-pg="thumb" data-i="${i}" aria-label="${esc(this.etiqueta(it, i))}">
+          ${it.video
+            ? `<video src="${esc(it.src)}#t=0.5" preload="metadata" muted playsinline tabindex="-1"></video><span class="pg-play"><i class="bi bi-play-fill"></i></span>`
+            : `<img src="${esc(it.src)}" alt="" loading="lazy" draggable="false">`}
+        </button>`).join("")}</div>` : ""}`;
+    this.pintarVisor();
+    this.marcarMiniatura();
+  }
+
+  pintarVisor() {
+    const it = this.lista[this.i];
+    const media = this.root.querySelector(".pg-media");
+    const alt = `${this.nombre} - ${this.etiqueta(it, this.i)}`;
+    media.innerHTML = it.video
+      ? `<video src="${esc(it.src)}" controls controlslist="nodownload" playsinline preload="metadata" aria-label="${esc(alt)}"></video>`
+      : `<img src="${esc(it.src)}" alt="${esc(alt)}" draggable="false">`;
+    this.root.querySelector(".pg-stage").classList.toggle("is-video", it.video);
+    media.classList.remove("pg-fade");
+    void media.offsetWidth; // reinicia la animación
+    media.classList.add("pg-fade");
+    this.root.querySelector(".pg-counter").textContent = `${this.i + 1} / ${this.lista.length}`;
+    // Precarga la siguiente foto para que el cambio sea instantáneo
+    const sig = this.lista[(this.i + 1) % this.lista.length];
+    if (sig && !sig.video) new Image().src = sig.src;
+  }
+
+  marcarMiniatura() {
+    this.root.querySelectorAll(".pg-thumb").forEach((b, i) => {
+      const activa = i === this.i;
+      b.classList.toggle("active", activa);
+      b.setAttribute("aria-current", activa ? "true" : "false");
+      if (activa) b.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+    });
+  }
+}
+
+const perfilModal = document.getElementById("modelModal");
+// Flechas del teclado mientras el perfil está abierto
+document.addEventListener("keydown", (e) => {
+  if (!galeria || !perfilModal.classList.contains("show")) return;
+  if (["INPUT", "TEXTAREA", "SELECT", "VIDEO"].includes(e.target.tagName)) return;
+  if (e.key === "ArrowLeft") galeria.ir(galeria.i - 1);
+  if (e.key === "ArrowRight") galeria.ir(galeria.i + 1);
+});
+// Al cerrar el perfil se detiene cualquier video
+perfilModal.addEventListener("hidden.bs.modal", () => {
+  if (galeria) galeria.pausar();
+  galeria = null;
+});
 
 view.addEventListener("click", (e) => {
   const card = e.target.closest(".model-card");

@@ -65,4 +65,4 @@
   </div>
 </section>
 
-<script src="assets/js/body.js"></script>
+<script src="<?= asset('assets/js/body.js') ?>"></script>

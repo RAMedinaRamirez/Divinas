@@ -34,5 +34,5 @@ include_once 'head.php';
   </div>
 </div>
 
-<script src="assets/js/sexShopTienda.js"></script>
+<script src="<?= asset('assets/js/sexShopTienda.js') ?>"></script>
 <?php include_once 'foot.php'; ?>

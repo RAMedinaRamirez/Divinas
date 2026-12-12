@@ -43,5 +43,5 @@ observeReveal();
 
 // Evitar descargar fotos con clic derecho en las galerías
 document.addEventListener("contextmenu", (e) => {
-  if (e.target.closest(".model-card, .model-gallery")) e.preventDefault();
+  if (e.target.closest(".model-card, .pg")) e.preventDefault();
 });

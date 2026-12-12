@@ -45,5 +45,5 @@ include_once 'head.php';
   </div>
 </div>
 
-<script src="assets/js/models.js"></script>
+<script src="<?= asset('assets/js/models.js') ?>"></script>
 <?php include_once 'foot.php'; ?>
