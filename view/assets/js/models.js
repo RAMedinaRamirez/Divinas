@@ -58,6 +58,16 @@ function portada(m) {
   return imagenes(m)[0] || "";
 }
 
+// Si la portada no existe en el servidor, prueba con la siguiente foto; si no queda ninguna, muestra el ícono
+function otraPortada(img) {
+  const m = modelos.find((x) => Number(x.idModel) === Number(img.dataset.model));
+  const fotos = m ? imagenes(m) : [];
+  const sig = fotos.indexOf(img.getAttribute("src")) + 1;
+  if (sig > 0 && sig < fotos.length) img.src = fotos[sig];
+  else img.remove();
+}
+window.otraPortada = otraPortada;
+
 function render() {
   const texto = filtroNombre.value.trim().toLowerCase();
   const ciudad = filtroCiudad.value;
@@ -86,7 +96,7 @@ function render() {
       <div class="col-6 col-md-4 col-xl-3">
         <button type="button" class="model-card" data-id="${Number(m.idModel)}" aria-label="${esc(t("Ver perfil de {nombre}", { nombre: m.name }))}">
           <span class="no-photo"><i class="bi bi-person"></i></span>
-          ${img ? `<img src="${esc(img)}" alt="${esc(m.name)}" loading="lazy" draggable="false" onerror="this.remove()">` : ""}
+          ${img ? `<img src="${esc(img)}" alt="${esc(m.name)}" loading="lazy" draggable="false" data-model="${Number(m.idModel)}" onerror="otraPortada(this)">` : ""}
           ${Number(m.money) ? `<span class="chip chip-gold price-tag">${esc(formatCOP(m.money))}</span>` : ""}
           ${videos(m).length ? `<span class="chip video-tag" title="${esc(t("Tiene videos"))}"><i class="bi bi-camera-video-fill"></i>${videos(m).length}</span>` : ""}
           <div class="overlay-info">
@@ -199,6 +209,13 @@ class GaleriaPerfil {
       if (accion === "full") this.pantallaCompleta();
     });
 
+    // Si una foto o video no existe en el servidor, se quita de la galería en vez de mostrar un hueco
+    // (los eventos "error" no burbujean: se escuchan en fase de captura)
+    root.addEventListener("error", (e) => {
+      const el = e.target;
+      if (el.tagName === "IMG" || el.tagName === "VIDEO") this.quitarRota((el.getAttribute("src") || "").replace(/#.*$/, ""));
+    }, true);
+
     // Deslizar con el dedo en celulares (no en videos, para no chocar con sus controles)
     const stage = root.querySelector(".pg-stage");
     let x0 = null;
@@ -227,6 +244,21 @@ class GaleriaPerfil {
     this.i = (i + n) % n; // al pasar la última vuelve a la primera
     this.pintarVisor();
     this.marcarMiniatura();
+  }
+
+  quitarRota(src) {
+    const actual = this.lista[this.i];
+    let cambio = false;
+    for (const tab of ["fotos", "videos"]) {
+      const antes = this.items[tab].length;
+      this.items[tab] = this.items[tab].filter((it) => it.src !== src);
+      cambio = cambio || this.items[tab].length !== antes;
+    }
+    if (!cambio) return;
+    if (!this.lista.length) this.tab = this.items.fotos.length ? "fotos" : "videos";
+    const pos = actual ? this.lista.indexOf(actual) : -1;
+    this.i = pos >= 0 ? pos : Math.min(this.i, Math.max(0, this.lista.length - 1));
+    this.render();
   }
 
   cambiarTab(tab) {
