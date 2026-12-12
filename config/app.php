@@ -234,7 +234,144 @@ function delete_model_media($path)
   foreach (model_media_files($path) as $archivo) {
     $borrado = @unlink($archivo) || $borrado;
   }
+  if (model_media_type($path) === 'imagen') {
+    @unlink(watermark_cache_file($path));
+  }
   return $borrado;
+}
+
+// --- Marca de agua -------------------------------------------------------
+// Las fotos se guardan ORIGINALES (sin marca). La versión pública con el logo se genera
+// la primera vez que alguien la pide y se guarda en UPLOADS_DIR/marca/v<versión>/.
+// Si se cambia el logo o el diseño, subir WATERMARK_VERSION (y "?m=" en models.js) regenera todo.
+
+const WATERMARK_VERSION = 1;
+const WATERMARK_LOGO = __DIR__ . '/../view/assets/images/logo.png';
+const WATERMARK_MAX_LADO = 2000;     // lado mayor de la foto publicada (px)
+const WATERMARK_ANCHO = 0.70;        // ancho del logo respecto a la foto
+const WATERMARK_OPACIDAD = 0.45;     // 0 = invisible, 1 = opaco
+
+/** Ruta del archivo con marca de agua (en caché) para una foto de la BD. */
+function watermark_cache_file($path)
+{
+  $rel = ltrim(preg_replace('#^\./#', '', $path), '/');
+  return UPLOADS_DIR . '/marca/v' . WATERMARK_VERSION . '/' . substr($rel, strlen('assets/')) . '.jpg';
+}
+
+/**
+ * Devuelve el archivo JPEG con la marca de agua de una foto, creándolo si hace falta.
+ * El original no se modifica. Lanza RuntimeException si no se puede generar.
+ */
+function watermarked_image($path, $original)
+{
+  $destino = watermark_cache_file($path);
+  if (is_file($destino) && filemtime($destino) >= filemtime($original) && filemtime($destino) >= filemtime(WATERMARK_LOGO)) {
+    return $destino;
+  }
+  if (!extension_loaded('gd')) {
+    throw new RuntimeException('GD no disponible');
+  }
+  @ini_set('memory_limit', '512M');
+
+  $foto = @imagecreatefromstring((string) file_get_contents($original));
+  if (!$foto) {
+    throw new RuntimeException('Imagen no válida');
+  }
+  $foto = watermark_orientar($foto, $original);
+
+  // Tamaño publicado
+  $w = imagesx($foto);
+  $h = imagesy($foto);
+  $escala = min(1, WATERMARK_MAX_LADO / max($w, $h));
+  $nw = max(1, (int) round($w * $escala));
+  $nh = max(1, (int) round($h * $escala));
+  $lienzo = imagecreatetruecolor($nw, $nh);
+  imagefill($lienzo, 0, 0, imagecolorallocate($lienzo, 255, 255, 255)); // fondo para PNG transparentes
+  imagealphablending($lienzo, true);
+  imagecopyresampled($lienzo, $foto, 0, 0, 0, 0, $nw, $nh, $w, $h);
+  imagedestroy($foto);
+
+  // Logo centrado, semitransparente y con una sombra suave para que se vea en fondos claros
+  $logo = @imagecreatefrompng(WATERMARK_LOGO);
+  if (!$logo) {
+    throw new RuntimeException('Logo no disponible');
+  }
+  $lw = max(1, (int) round($nw * WATERMARK_ANCHO));
+  $lh = max(1, (int) round(imagesy($logo) * $lw / imagesx($logo)));
+  $marca = watermark_capa($logo, $lw, $lh, null);
+  $sombra = watermark_capa($logo, $lw, $lh, [0, 0, 0]);
+  imagedestroy($logo);
+
+  $x = (int) (($nw - $lw) / 2);
+  $y = (int) (($nh - $lh) / 2);
+  $off = max(1, (int) round($lw / 300));
+  imagecopy($lienzo, $sombra, $x + $off, $y + $off, 0, 0, $lw, $lh);
+  imagecopy($lienzo, $marca, $x, $y, 0, 0, $lw, $lh);
+  imagedestroy($marca);
+  imagedestroy($sombra);
+
+  // Guardar de forma atómica (sin datos EXIF: también se elimina la ubicación GPS)
+  $dir = dirname($destino);
+  if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+    throw new RuntimeException('No se pudo crear la carpeta de marca de agua');
+  }
+  $tmp = $destino . '.' . bin2hex(random_bytes(4)) . '.tmp';
+  imageinterlace($lienzo, true);
+  $ok = imagejpeg($lienzo, $tmp, 85);
+  imagedestroy($lienzo);
+  if (!$ok || !@rename($tmp, $destino)) {
+    @unlink($tmp);
+    throw new RuntimeException('No se pudo guardar la imagen con marca');
+  }
+  return $destino;
+}
+
+/** Logo escalado con la opacidad de la marca; si se da $color, se pinta de ese color (sombra). */
+function watermark_capa($logo, $lw, $lh, $color)
+{
+  $capa = imagecreatetruecolor($lw, $lh);
+  imagealphablending($capa, false);
+  imagesavealpha($capa, true);
+  imagefill($capa, 0, 0, imagecolorallocatealpha($capa, 0, 0, 0, 127));
+  imagecopyresampled($capa, $logo, 0, 0, 0, 0, $lw, $lh, imagesx($logo), imagesy($logo));
+
+  $factor = $color ? WATERMARK_OPACIDAD * 0.6 : WATERMARK_OPACIDAD;
+  for ($y = 0; $y < $lh; $y++) {
+    for ($x = 0; $x < $lw; $x++) {
+      $c = imagecolorat($capa, $x, $y);
+      $a = ($c >> 24) & 0x7F;
+      if ($a === 127) {
+        continue;
+      }
+      $opaco = (1 - $a / 127) * $factor;
+      [$r, $g, $b] = $color ?: [($c >> 16) & 0xFF, ($c >> 8) & 0xFF, $c & 0xFF];
+      if (!$color) {                       // el logo es gris: aclararlo para que resalte
+        $r = $g = $b = 255;
+      }
+      imagesetpixel($capa, $x, $y, imagecolorallocatealpha($capa, $r, $g, $b, (int) round(127 * (1 - $opaco))));
+    }
+  }
+  imagealphablending($capa, true);
+  return $capa;
+}
+
+/** Gira la foto según la orientación EXIF de las cámaras de celular. */
+function watermark_orientar($img, $archivo)
+{
+  if (!function_exists('exif_read_data')) {
+    return $img;
+  }
+  $exif = @exif_read_data($archivo);
+  switch ((int) ($exif['Orientation'] ?? 1)) {
+    case 2: imageflip($img, IMG_FLIP_HORIZONTAL); break;
+    case 3: $img = imagerotate($img, 180, 0); break;
+    case 4: imageflip($img, IMG_FLIP_VERTICAL); break;
+    case 5: imageflip($img, IMG_FLIP_HORIZONTAL); $img = imagerotate($img, 90, 0); break;
+    case 6: $img = imagerotate($img, -90, 0); break;
+    case 7: imageflip($img, IMG_FLIP_HORIZONTAL); $img = imagerotate($img, -90, 0); break;
+    case 8: $img = imagerotate($img, 90, 0); break;
+  }
+  return $img;
 }
 
 /** Archivos subidos en esta sesión (para que solo quien los subió pueda usarlos o borrarlos). */

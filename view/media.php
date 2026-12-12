@@ -34,6 +34,19 @@ if (!isset($tipos[$ext])) {
   no_encontrado();
 }
 
+// Las fotos se publican siempre con la marca de agua; el original nunca se entrega
+if (model_media_type($ruta) === 'imagen') {
+  try {
+    $archivo = watermarked_image($ruta, $archivo);
+    $ext = 'jpg';
+  } catch (Throwable $e) {
+    error_log('media.php marca de agua: ' . $e->getMessage() . ' (' . $ruta . ')');
+    http_response_code(500);
+    header('Content-Type: text/plain; charset=UTF-8');
+    exit('500');
+  }
+}
+
 $tam = filesize($archivo);
 $modificado = filemtime($archivo);
 $etag = '"' . dechex($tam) . '-' . dechex($modificado) . '"';

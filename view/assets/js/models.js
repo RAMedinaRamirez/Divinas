@@ -40,10 +40,14 @@ const filtroCiudad = document.getElementById("filtroCiudad");
 const orden = document.getElementById("orden");
 const contador = document.getElementById("contador");
 
+// "?m=" = versión de la marca de agua (WATERMARK_VERSION en config/app.php): obliga a
+// navegadores y CDN a pedir de nuevo las fotos cuando cambia la marca.
+const MARCA = "?m=1";
+
 // La portada es imagen1; se muestra primero y sin repetir fotos
 function imagenes(m) {
   const orden = [1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-  return [...new Set(orden.map((i) => m["imagen" + i]))].filter((src) => src && src !== "n/a");
+  return [...new Set(orden.map((i) => m["imagen" + i]))].filter((src) => src && src !== "n/a").map((src) => src + MARCA);
 }
 
 function videos(m) {
