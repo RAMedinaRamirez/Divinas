@@ -13,7 +13,8 @@ ini_set('zend.exception_ignore_args', '1'); // las trazas no incluyen argumentos
 ini_set('session.use_strict_mode', '1');    // rechaza identificadores de sesión que no creó el servidor
 header_remove('X-Powered-By');
 
-if (session_status() === PHP_SESSION_NONE) {
+// media.php sirve archivos sin sesión (evita bloquear la sesión mientras se transmite un video)
+if (session_status() === PHP_SESSION_NONE && !defined('SIN_SESION')) {
   session_set_cookie_params([
     'lifetime' => 0,
     'path'     => '/',
@@ -124,12 +125,13 @@ function whatsapp_link($text = null)
  * Valida y guarda una imagen subida. Comprueba el contenido real del archivo
  * (no la extensión ni el tipo que envía el navegador) y le pone un nombre aleatorio.
  *
- * @param array  $file   Elemento de $_FILES (un solo archivo)
- * @param string $subdir Carpeta dentro de view/assets/images
+ * @param array       $file   Elemento de $_FILES (un solo archivo)
+ * @param string      $subdir Carpeta dentro de $base
+ * @param string|null $base   Carpeta raíz (por defecto view/assets/images; las modelos usan UPLOADS_DIR)
  * @return string Nombre del archivo guardado
  * @throws RuntimeException si el archivo no es válido
  */
-function save_uploaded_image(array $file, $subdir)
+function save_uploaded_image(array $file, $subdir, $base = null)
 {
   if (!isset($file['error']) || $file['error'] !== UPLOAD_ERR_OK) {
     throw new RuntimeException(t('Error al subir el archivo'));
@@ -143,7 +145,7 @@ function save_uploaded_image(array $file, $subdir)
     throw new RuntimeException(t('Solo se permiten imágenes JPG, PNG, GIF o WEBP'));
   }
 
-  $dir = __DIR__ . '/../view/assets/images/' . trim($subdir, '/');
+  $dir = ($base ?? __DIR__ . '/../view/assets/images') . '/' . trim($subdir, '/');
   if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
     throw new RuntimeException(t('No se pudo crear la carpeta de imágenes'));
   }
@@ -159,7 +161,7 @@ function save_uploaded_image(array $file, $subdir)
  * Valida y guarda un video subido (MP4, WEBM o MOV), comprobando su contenido real.
  *
  * @param array  $file   Elemento de $_FILES (un solo archivo)
- * @param string $subdir Carpeta dentro de view/assets/videos
+ * @param string $subdir Carpeta dentro de UPLOADS_DIR/videos
  * @return string Nombre del archivo guardado
  * @throws RuntimeException si el archivo no es válido
  */
@@ -177,7 +179,7 @@ function save_uploaded_video(array $file, $subdir)
     throw new RuntimeException(t('Solo se permiten videos MP4, WEBM o MOV'));
   }
 
-  $dir = __DIR__ . '/../view/assets/videos/' . trim($subdir, '/');
+  $dir = UPLOADS_DIR . '/videos/' . trim($subdir, '/');
   if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
     throw new RuntimeException(t('No se pudo crear la carpeta de videos'));
   }
@@ -201,15 +203,38 @@ function valid_model_media($path, $tipo)
   return strpos($path, '..') === false && (bool) preg_match($patron, $path);
 }
 
+/** 'imagen' o 'video' según la ruta guardada en la BD. */
+function model_media_type($path)
+{
+  return strpos(ltrim($path, './'), 'assets/videos/') === 0 ? 'video' : 'imagen';
+}
+
+/**
+ * Archivos en disco que corresponden a una ruta de la BD ("assets/images/models/x/y.jpg"):
+ * primero la carpeta privada UPLOADS_DIR y luego la ubicación antigua dentro de view/.
+ * La URL pública no cambia: si el archivo no está en view/, .htaccess lo pide a media.php.
+ */
+function model_media_files($path)
+{
+  if (!valid_model_media($path, model_media_type($path))) {
+    return [];
+  }
+  $rel = ltrim(preg_replace('#^\./#', '', $path), '/');          // assets/images/models/x/y.jpg
+  $candidatos = [
+    UPLOADS_DIR . '/' . substr($rel, strlen('assets/')),          // UPLOADS_DIR/images/models/x/y.jpg
+    __DIR__ . '/../view/' . $rel,                                  // ubicación antigua
+  ];
+  return array_values(array_filter($candidatos, 'is_file'));
+}
+
 /** Borra del disco una foto o video de modelo (solo dentro de las carpetas de modelos). */
 function delete_model_media($path)
 {
-  $tipo = strpos(ltrim($path, './'), 'assets/videos/') === 0 ? 'video' : 'imagen';
-  if (!valid_model_media($path, $tipo)) {
-    return false;
+  $borrado = false;
+  foreach (model_media_files($path) as $archivo) {
+    $borrado = @unlink($archivo) || $borrado;
   }
-  $archivo = __DIR__ . '/../view/' . ltrim(preg_replace('#^\./#', '', $path), '/');
-  return is_file($archivo) && @unlink($archivo);
+  return $borrado;
 }
 
 /** Archivos subidos en esta sesión (para que solo quien los subió pueda usarlos o borrarlos). */

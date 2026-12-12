@@ -294,6 +294,29 @@ foreach (['imagen10', 'imagen11', 'video0', 'video1', 'video2'] as $col) {
 if ($cambios) { paso('añadir columnas: ' . implode('; ', $cambios), 'ALTER TABLE modelos ' . implode(', ', $cambios)); }
 else { ok('modelos tiene 12 fotos y 3 videos'); }
 
+// 8) Fotos y videos fuera del sitio: mueve lo que haya en view/assets/.../models a UPLOADS_DIR,
+//    donde el despliegue automático (que borra lo que no está en git) no lo alcanza.
+linea('8) Fotos y videos a ' . UPLOADS_DIR);
+$movidos = 0;
+$pendientesArchivos = 0;
+foreach (['images', 'videos'] as $tipoDir) {
+  $origen = $base . "/view/assets/$tipoDir/models";
+  if (!is_dir($origen)) { continue; }
+  $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($origen, FilesystemIterator::SKIP_DOTS));
+  foreach ($it as $archivo) {
+    if (!$archivo->isFile() || in_array($archivo->getFilename(), ['.gitkeep', '.htaccess'], true)) { continue; }
+    $rel = substr(str_replace('\\', '/', $archivo->getPathname()), strlen(str_replace('\\', '/', $origen)) + 1);
+    $destino = UPLOADS_DIR . "/$tipoDir/models/$rel";
+    if (!$aplicar) { $pendientesArchivos++; continue; }
+    if (is_file($destino)) { problema("ya existe $tipoDir/models/$rel en el destino; no se movió"); continue; }
+    if (!is_dir(dirname($destino)) && !mkdir(dirname($destino), 0755, true)) { problema('no se pudo crear ' . dirname($destino)); continue; }
+    if (rename($archivo->getPathname(), $destino)) { $movidos++; } else { problema("no se pudo mover $tipoDir/models/$rel"); }
+  }
+}
+if ($aplicar) { $movidos ? linea("  [HECHO]     $movidos archivo(s) movidos") : ok('no había archivos que mover'); }
+elseif ($pendientesArchivos) { $pendientes++; linea("  [PENDIENTE] mover $pendientesArchivos archivo(s)"); }
+else { ok('no hay archivos en la ubicación antigua'); }
+
 linea(str_repeat('-', 70));
 if ($aplicar) {
   linea($problemas ? "Terminado con $problemas aviso(s): revisa las líneas [ATENCIÓN]." : 'Migración completada sin problemas.');

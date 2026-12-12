@@ -94,7 +94,8 @@ for ($i = 0; $i < $total; $i++) {
       $ruta = 'assets/videos/' . $subdir . '/' . save_uploaded_video($file, $subdir);
       $tipo = 'video';
     } else {
-      $ruta = 'assets/images/' . $subdir . '/' . save_uploaded_image($file, $subdir);
+      // Se guarda en UPLOADS_DIR (fuera del sitio); la ruta pública sigue siendo assets/images/...
+      $ruta = 'assets/images/' . $subdir . '/' . save_uploaded_image($file, $subdir, UPLOADS_DIR . '/images');
       $tipo = 'imagen';
     }
     $guardadas[] = ['path' => $ruta, 'tipo' => $tipo];

@@ -6,12 +6,12 @@ config/credentials.php
 *.zip
 *.sql.bak
 
-# Logs y fotos subidas por usuarios
+# Logs
 logs/*.log
-view/assets/images/models/registro_*/
 
-# Fotos de las modelos (datos personales: se suben al servidor, no a git)
-view/assets/images/models/*
-!view/assets/images/models/.gitkeep
-view/assets/videos/models/
+# Fotos y videos de las modelos (datos personales: nunca van a git).
+# Ojo: ignorarlas NO las protege del despliegue de Hostinger, que borra lo que no está en git;
+# por eso los archivos nuevos se guardan fuera del sitio, en UPLOADS_DIR (config/database.php).
+view/assets/images/models/
+view/assets/videos/
 

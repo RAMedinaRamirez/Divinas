@@ -12,6 +12,11 @@ Options -Indexes
   RewriteCond %{HTTP:X-Forwarded-Proto} !https
   RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  # Fotos y videos de las modelos: viven en UPLOADS_DIR (fuera del sitio, a salvo del despliegue).
+  # Si el archivo no está dentro de view/, lo entrega view/media.php con la misma URL.
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteRule ^view/assets/((?:images|videos)/models/[A-Za-z0-9_/-]+\.(?:jpe?g|png|gif|webp|mp4|webm|mov))$ view/media.php?f=$1 [L,NC]
 </IfModule>
 
 # Tamaño máximo de subida: videos de hasta 50 MB (con PHP como módulo de Apache).

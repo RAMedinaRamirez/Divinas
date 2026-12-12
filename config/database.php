@@ -14,6 +14,9 @@ $secretos = [
   'DATA_KEY' => '',           // clave AES-256 en base64 para cifrar datos personales (¡guárdala con copia de seguridad!)
   'TURNSTILE_SITE_KEY' => '', // captcha de Cloudflare Turnstile; si está vacío, el captcha se desactiva
   'TURNSTILE_SECRET' => '',
+  // Fotos y videos de las modelos: FUERA de la carpeta que actualiza el despliegue de git
+  // (por defecto, "divinas_uploads" junto a la carpeta del sitio). Así un despliegue nunca los borra.
+  'UPLOADS_DIR' => dirname(__DIR__, 2) . '/divinas_uploads',
 ];
 foreach ($secretos as $clave => $defecto) {
   define($clave, getenv($clave) ?: ($credenciales[$clave] ?? $defecto));
