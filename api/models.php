@@ -96,6 +96,69 @@ function delete_unused_media(mysqli $db, array $rutas)
   }
 }
 
+/** ¿Existe en el servidor el archivo de esta ruta guardada en la BD? */
+function media_exists($ruta)
+{
+  if (model_media_files($ruta)) {
+    return true;
+  }
+  // Rutas antiguas con otro formato: solo cuentan si el archivo está dentro de view/
+  $rel = ltrim(preg_replace('#^\./#', '', $ruta), '/');
+  return !valid_model_media($ruta, model_media_type($ruta)) && strpos($rel, '..') === false
+    && is_file(__DIR__ . '/../view/' . $rel);
+}
+
+/**
+ * Quita de la BD las fotos y videos cuyo archivo ya no existe en el servidor y reordena
+ * las fotos sin huecos (la primera que quede pasa a ser la portada, imagen1).
+ * Actualiza $row y devuelve cuántas referencias quitó.
+ * No hace nada si la carpeta de archivos no está disponible (para no vaciarlo todo por un error).
+ */
+function prune_missing_media(mysqli $db, array &$row)
+{
+  if (!is_dir(UPLOADS_DIR) || empty($row['idModel'])) {
+    return 0;
+  }
+  $quitadas = 0;
+  $filtrar = function (array $campos) use ($row, &$quitadas) {
+    $ok = [];
+    foreach ($campos as $f) {
+      $v = trim((string) ($row[$f] ?? ''));
+      if ($v === '' || $v === 'n/a' || in_array($v, $ok, true)) {
+        continue;
+      }
+      if (media_exists($v)) {
+        $ok[] = $v;
+      } else {
+        $quitadas++;
+      }
+    }
+    return $ok;
+  };
+  // Orden en que se muestran las fotos: imagen1 (portada), imagen0, imagen2..imagen11
+  $ordenFotos = array_merge(['imagen1', 'imagen0'], array_slice(MODEL_IMAGE_FIELDS, 2));
+  $fotos = $filtrar($ordenFotos);
+  $videos = $filtrar(MODEL_VIDEO_FIELDS);
+  if (!$quitadas) {
+    return 0;
+  }
+  $nuevos = [];
+  foreach ($ordenFotos as $i => $f) {
+    $nuevos[$f] = $fotos[$i] ?? '';
+  }
+  foreach (MODEL_VIDEO_FIELDS as $i => $f) {
+    $nuevos[$f] = $videos[$i] ?? '';
+  }
+  $set = implode(', ', array_map(function ($c) { return "`$c` = ?"; }, array_keys($nuevos)));
+  $params = array_values($nuevos);
+  $params[] = (int) $row['idModel'];
+  $stmt = $db->prepare("UPDATE modelos SET $set WHERE idModel = ?");
+  $stmt->bind_param(str_repeat('s', count($nuevos)) . 'i', ...$params);
+  $stmt->execute();
+  $row = array_merge($row, $nuevos);
+  return $quitadas;
+}
+
 /**
  * Recoge y valida los datos del cuerpo JSON.
  * $existentes: rutas que la modelo ya tenía guardadas (el admin puede conservarlas aunque sean antiguas).
@@ -181,6 +244,7 @@ if (isset($_GET['consultar'])) {
   if (!$row) {
     json_out(['success' => 0, 'error' => t('Modelo no encontrada')], 404);
   }
+  prune_missing_media($conexionBD, $row);
   if (is_admin()) {
     $row['document'] = decrypt_field($row['document']);
     json_out($row);
@@ -289,11 +353,19 @@ if (isset($_GET['borrar'])) {
 // Listado completo para el panel de administración
 if (isset($_GET['admin'])) {
   require_admin_api();
-  $rows = $conexionBD->query('SELECT idModel, name, money, municipio, activo FROM modelos ORDER BY idModel DESC')
-    ->fetch_all(MYSQLI_ASSOC);
-  json_out($rows);
+  $rows = $conexionBD->query('SELECT * FROM modelos ORDER BY idModel DESC')->fetch_all(MYSQLI_ASSOC);
+  $lista = [];
+  foreach ($rows as $row) {
+    prune_missing_media($conexionBD, $row);   // limpia también las inactivas
+    $lista[] = array_intersect_key($row, array_flip(['idModel', 'name', 'money', 'municipio', 'activo']));
+  }
+  json_out($lista);
 }
 
 // Listado público: solo modelos activas y solo datos públicos
 $rows = $conexionBD->query('SELECT * FROM modelos WHERE activo = 1 ORDER BY idModel DESC')->fetch_all(MYSQLI_ASSOC);
+foreach ($rows as &$row) {
+  prune_missing_media($conexionBD, $row);
+}
+unset($row);
 json_out(array_map('public_model', $rows));

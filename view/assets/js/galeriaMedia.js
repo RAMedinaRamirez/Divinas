@@ -17,6 +17,10 @@ const MEDIA = Object.assign({
   tiposVideo: ["video/mp4", "video/webm", "video/quicktime"],
 }, window.MEDIA_LIMITS || {});
 
+// Se añade a las URLs de las miniaturas (no a las rutas guardadas): así el navegador no muestra
+// copias antiguas de su caché y se ve solo lo que de verdad existe en el servidor.
+const MEDIA_VERSION = "?m=1";
+
 // La portada histórica es imagen1: la primera foto de la lista se guarda ahí
 const ORDEN_FOTOS = [1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
@@ -182,7 +186,7 @@ class GaleriaMedia {
 
     this.listaFotos.innerHTML = this.fotos.map((f, i) => `
       <li class="media-thumb">
-        <img src="${esc(f.path)}" alt="${esc(t("Foto {n}", { n: i + 1 }))}" loading="lazy">
+        <img src="${esc(f.path + MEDIA_VERSION)}" alt="${esc(t("Foto {n}", { n: i + 1 }))}" loading="lazy">
         ${i === 0
           ? `<span class="media-badge"><i class="bi bi-star-fill"></i> ${esc(t("Portada"))}</span>`
           : `<button type="button" class="media-btn media-btn-cover" data-accion="portada" data-tipo="imagen" data-i="${i}" title="${esc(t("Usar como portada"))}" aria-label="${esc(t("Usar la foto {n} como portada", { n: i + 1 }))}"><i class="bi bi-star"></i></button>`}
@@ -191,7 +195,7 @@ class GaleriaMedia {
 
     this.listaVideos.innerHTML = this.videos.map((v, i) => `
       <li class="media-thumb">
-        <video src="${esc(v.path)}#t=0.5" preload="metadata" muted playsinline controls></video>
+        <video src="${esc(v.path + MEDIA_VERSION)}#t=0.5" preload="metadata" muted playsinline controls></video>
         <span class="media-badge"><i class="bi bi-camera-video-fill"></i> ${i + 1}</span>
         <button type="button" class="media-btn media-btn-delete" data-accion="quitar" data-tipo="video" data-i="${i}" title="${esc(t("Borrar"))}" aria-label="${esc(t("Borrar el video {n}", { n: i + 1 }))}"><i class="bi bi-trash"></i></button>
       </li>`).join("") + pendientes("video");
