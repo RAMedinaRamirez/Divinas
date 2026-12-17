@@ -16,6 +16,10 @@ $correo = filter_var(trim($_POST['correolg'] ?? ''), FILTER_VALIDATE_EMAIL);
 $password = $_POST['passwordlg'] ?? '';
 
 try {
+  // El formulario debe venir de este sitio (evita que otra página inicie sesión con una cuenta ajena)
+  if (!csrf_valid()) {
+    volver('sesion');
+  }
   // Freno contra fuerza bruta: máximo 5 intentos fallidos cada 10 minutos por IP
   if (too_many_attempts('login', 5, 600)) {
     volver('bloqueado');
@@ -37,26 +41,25 @@ try {
       if (password_verify($password, $user['password'])) {
         $valida = true;
         $rehash = password_needs_rehash($user['password'], PASSWORD_DEFAULT);
-      } elseif (strlen($user['password']) === 32 && hash_equals(strtolower($user['password']), md5($password))) {
-        // Cuenta antigua con hash MD5: se acepta una última vez y se migra a bcrypt
+      } elseif (strlen($user['password']) === 32 && date('Y-m-d') <= MD5_LEGACY_HASTA
+        && hash_equals(strtolower($user['password']), md5($password))) {
+        // Cuenta antigua con hash MD5: se acepta (hasta MD5_LEGACY_HASTA) y se migra a bcrypt
         $valida = true;
         $rehash = true;
       }
     }
 
     if ($valida) {
+      $hashActual = $user['password'];
       if ($rehash) {
-        $hash = password_hash($password, PASSWORD_DEFAULT);
+        $hashActual = password_hash($password, PASSWORD_DEFAULT);
         $id = (int) $user['idusuario'];
         $up = $db->prepare('UPDATE usuarios SET password = ? WHERE idusuario = ?');
-        $up->bind_param('si', $hash, $id);
+        $up->bind_param('si', $hashActual, $id);
         $up->execute();
       }
-      session_regenerate_id(true); // evita la fijación de sesión
       clear_attempts('login');
-      $_SESSION['user'] = $user['correo'];
-      $_SESSION['status'] = 'loggeado';
-      $_SESSION['idusuario'] = (int) $user['idusuario'];
+      start_user_session($user['idusuario'], $user['correo'], $hashActual);
       header('Location: ../view/inicio.php');
       exit();
     }

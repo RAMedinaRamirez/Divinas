@@ -77,9 +77,9 @@ function lang_url($lang, $absoluta = false)
   $params['lang'] = $lang;
   $url = basename(parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: 'inicio.php') . '?' . http_build_query($params);
   if ($absoluta) {
-    $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-    $dir = rtrim(dirname(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH)), '/\\');
-    $url = ($https ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $dir . '/' . $url;
+    // SITE_URL o el dominio validado de la petición (nunca la cabecera Host tal cual)
+    $dir = rtrim(dirname(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/'), '/\\');
+    $url = site_origin() . $dir . '/' . $url;
   }
   return $url;
 }

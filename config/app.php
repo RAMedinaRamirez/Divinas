@@ -10,17 +10,142 @@ ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 ini_set('error_log', LOG_DIR . 'php_errors.log');
 ini_set('zend.exception_ignore_args', '1'); // las trazas no incluyen argumentos (p. ej. la contraseña de mysqli)
-ini_set('session.use_strict_mode', '1');    // rechaza identificadores de sesión que no creó el servidor
+// --- Proxies, IP real y HTTPS ----------------------------------------------
+
+/** Rangos publicados por Cloudflare (https://www.cloudflare.com/ips/). */
+const CLOUDFLARE_IPS = [
+  '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18',
+  '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17',
+  '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+  '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32',
+  '2a06:98c0::/29', '2c0f:f248::/32',
+];
+
+/** ¿Está $ip dentro del rango $cidr ("1.2.3.0/24", "2606:4700::/32" o una IP sola)? IPv4 e IPv6. */
+function ip_in_cidr($ip, $cidr)
+{
+  $partes = explode('/', trim($cidr), 2);
+  $ipBin = @inet_pton((string) $ip);
+  $redBin = @inet_pton($partes[0]);
+  if ($ipBin === false || $redBin === false || strlen($ipBin) !== strlen($redBin)) {
+    return false;
+  }
+  $bits = isset($partes[1]) ? max(0, min((int) $partes[1], strlen($ipBin) * 8)) : strlen($ipBin) * 8;
+  $bytes = intdiv($bits, 8);
+  if (strncmp($ipBin, $redBin, $bytes) !== 0) {
+    return false;
+  }
+  $resto = $bits % 8;
+  if ($resto === 0) {
+    return true;
+  }
+  $mascara = (0xFF << (8 - $resto)) & 0xFF;
+  return (ord($ipBin[$bytes]) & $mascara) === (ord($redBin[$bytes]) & $mascara);
+}
+
+/** ¿La IP es de un proxy configurado en TRUSTED_PROXIES? */
+function is_trusted_proxy($ip)
+{
+  static $rangos = null;
+  if ($rangos === null) {
+    $rangos = [];
+    foreach (array_filter(array_map('trim', explode(',', TRUSTED_PROXIES))) as $item) {
+      $rangos = strtolower($item) === 'cloudflare' ? array_merge($rangos, CLOUDFLARE_IPS) : array_merge($rangos, [$item]);
+    }
+  }
+  foreach ($rangos as $rango) {
+    if (ip_in_cidr($ip, $rango)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** ¿La petición viene de un proxy de confianza? Solo entonces se creen sus cabeceras X-Forwarded-*. */
+function via_trusted_proxy()
+{
+  return is_trusted_proxy($_SERVER['REMOTE_ADDR'] ?? '');
+}
+
+/** ¿El visitante usa HTTPS (directo o a través de un proxy de confianza)? */
+function is_https()
+{
+  if ((!empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off') || ($_SERVER['SERVER_PORT'] ?? '') === '443') {
+    return true;
+  }
+  if (via_trusted_proxy()) {
+    $proto = strtolower(trim(explode(',', $_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')[0]));
+    return $proto === 'https' || strpos($_SERVER['HTTP_CF_VISITOR'] ?? '', 'https') !== false;
+  }
+  return false;
+}
+
+/** ¿Se está ejecutando en el equipo local (WAMP)? */
+function is_local_host()
+{
+  return (bool) preg_match('/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i', $_SERVER['HTTP_HOST'] ?? 'localhost');
+}
+
+/** Origen público del sitio ("https://divinasvip.com"): SITE_URL o el dominio de la petición, validado. */
+function site_origin()
+{
+  if (SITE_URL !== '') {
+    return rtrim(SITE_URL, '/');
+  }
+  $host = $_SERVER['HTTP_HOST'] ?? '';
+  if (!preg_match('/^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/', $host)) {
+    $host = 'localhost';
+  }
+  return (is_https() ? 'https' : 'http') . '://' . $host;
+}
+
+// --- Cabeceras de seguridad ------------------------------------------------
+
+/** Valor aleatorio de esta petición para autorizar los <script> en línea propios (CSP). */
+function csp_nonce()
+{
+  static $nonce = null;
+  if ($nonce === null) {
+    $nonce = base64_encode(random_bytes(16));
+  }
+  return $nonce;
+}
+
+function send_security_headers()
+{
+  if (headers_sent() || PHP_SAPI === 'cli') {
+    return;
+  }
+  header('X-Content-Type-Options: nosniff');
+  header('X-Frame-Options: SAMEORIGIN');
+  header('Referrer-Policy: strict-origin-when-cross-origin');
+  header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
+  // Solo se ejecutan scripts propios, de los CDN usados y del captcha; los <script> en línea necesitan el nonce
+  header("Content-Security-Policy: default-src 'self'; "
+    . "script-src 'self' 'nonce-" . csp_nonce() . "' https://cdn.jsdelivr.net https://challenges.cloudflare.com; "
+    . "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
+    . "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; "
+    . "img-src 'self' data: blob:; media-src 'self' blob:; "
+    . "connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; "
+    . "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'");
+  if (is_https()) {
+    header('Strict-Transport-Security: max-age=31536000');
+  }
+}
+send_security_headers();
 header_remove('X-Powered-By');
 
+// --- Sesión ----------------------------------------------------------------
+
 // media.php sirve archivos sin sesión (evita bloquear la sesión mientras se transmite un video)
-if (session_status() === PHP_SESSION_NONE && !defined('SIN_SESION')) {
+if (session_status() === PHP_SESSION_NONE && !defined('SIN_SESION') && PHP_SAPI !== 'cli') {
+  ini_set('session.gc_maxlifetime', (string) SESSION_IDLE); // la sesión dura al menos lo que el límite de inactividad
   session_set_cookie_params([
     'lifetime' => 0,
     'path'     => '/',
     'httponly' => true,
-    'secure'   => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
-    'samesite' => 'Lax', // impide que otros sitios envíen POST con la sesión del admin
+    'secure'   => is_https(), // también detrás de un proxy de confianza que termina el HTTPS
+    'samesite' => 'Lax',      // otros sitios no pueden enviar POST con la sesión del usuario
   ]);
   session_start();
 }
@@ -47,28 +172,145 @@ function current_user()
   return $_SESSION['user'] ?? null;
 }
 
+/**
+ * Fila (idusuario, rol, password) del usuario de la sesión, leída una vez por petición.
+ * Se vuelve a leer si cambia el usuario de la sesión (p. ej. al cerrarla).
+ */
+function session_account()
+{
+  static $idCache = null, $fila = null;
+  $id = (int) ($_SESSION['idusuario'] ?? 0);
+  if ($id !== $idCache) {
+    $idCache = $id;
+    $fila = null;
+    if ($id > 0) {
+      $stmt = db()->prepare('SELECT idusuario, rol, password FROM usuarios WHERE idusuario = ?');
+      $stmt->bind_param('i', $id);
+      $stmt->execute();
+      $fila = $stmt->get_result()->fetch_assoc() ?: null;
+    }
+  }
+  return $fila;
+}
+
 /** El rol se consulta en la base de datos, así un cambio de rol aplica de inmediato. */
 function is_admin()
 {
-  static $admin = null;
-  if ($admin === null) {
-    $admin = false;
-    $id = (int) ($_SESSION['idusuario'] ?? 0);
-    if ($id > 0) {
-      $stmt = db()->prepare('SELECT rol FROM usuarios WHERE idusuario = ?');
-      $stmt->bind_param('i', $id);
-      $stmt->execute();
-      $row = $stmt->get_result()->fetch_assoc();
-      $admin = $row && $row['rol'] === 'admin';
-    }
-  }
-  return $admin;
+  $cuenta = session_account();
+  return $cuenta !== null && $cuenta['rol'] === 'admin';
 }
 
+/** Huella del hash de contraseña: si la contraseña cambia, las sesiones abiertas dejan de valer. */
+function password_fingerprint($hash)
+{
+  return hash('sha256', (string) $hash);
+}
+
+/** Inicia la sesión de un usuario ya autenticado (tras verificar su contraseña). */
+function start_user_session($id, $correo, $hash)
+{
+  session_regenerate_id(true); // evita la fijación de sesión
+  $_SESSION['user'] = $correo;
+  $_SESSION['status'] = 'loggeado';
+  $_SESSION['idusuario'] = (int) $id;
+  $_SESSION['pwd_fp'] = password_fingerprint($hash);
+  $_SESSION['inicio_sesion'] = $_SESSION['ultima_actividad'] = time();
+  unset($_SESSION['csrf']); // token nuevo para la sesión autenticada
+}
+
+/** Cierra la sesión del usuario (conserva la sesión anónima para el idioma). */
+function end_user_session()
+{
+  $lang = $_SESSION['lang'] ?? null;
+  $_SESSION = [];
+  if ($lang !== null) {
+    $_SESSION['lang'] = $lang;
+  }
+  if (session_status() === PHP_SESSION_ACTIVE) {
+    session_regenerate_id(true);
+  }
+}
+
+/**
+ * Comprueba en cada petición que la sesión iniciada siga siendo válida:
+ * no superó la inactividad ni la duración máxima, el usuario existe y su contraseña no cambió.
+ */
+function check_user_session()
+{
+  if (session_status() !== PHP_SESSION_ACTIVE || empty($_SESSION['idusuario'])) {
+    return;
+  }
+  $ahora = time();
+  $vencida = $ahora - (int) ($_SESSION['ultima_actividad'] ?? 0) > SESSION_IDLE
+    || $ahora - (int) ($_SESSION['inicio_sesion'] ?? 0) > SESSION_MAX;
+  if (!$vencida) {
+    try {
+      $cuenta = session_account();
+    } catch (Throwable $e) {
+      logError('check_user_session: ' . $e->getMessage()); // la BD no responde: la página mostrará su propio error
+      return;
+    }
+    $vencida = $cuenta === null || !hash_equals((string) ($_SESSION['pwd_fp'] ?? ''), password_fingerprint($cuenta['password']));
+  }
+  if ($vencida) {
+    end_user_session();
+    return;
+  }
+  $_SESSION['ultima_actividad'] = $ahora;
+}
+
+/** IP del visitante. Detrás de un proxy de confianza, la que el proxy informa. */
 function client_ip()
 {
-  return substr($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0', 0, 45);
+  $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+  if (is_trusted_proxy($ip)) {
+    $cf = trim($_SERVER['HTTP_CF_CONNECTING_IP'] ?? '');
+    if ($cf !== '' && filter_var($cf, FILTER_VALIDATE_IP)) {
+      return substr($cf, 0, 45);
+    }
+    // X-Forwarded-For de derecha a izquierda: la primera IP que no es un proxy de confianza
+    foreach (array_reverse(array_map('trim', explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''))) as $candidata) {
+      if (!filter_var($candidata, FILTER_VALIDATE_IP)) {
+        break;
+      }
+      if (!is_trusted_proxy($candidata)) {
+        return substr($candidata, 0, 45);
+      }
+    }
+  }
+  return substr($ip, 0, 45);
 }
+
+// --- Protección CSRF -------------------------------------------------------
+// Cada sesión tiene un token secreto. Los formularios lo envían en el campo "csrf" y
+// las llamadas de JavaScript en la cabecera X-CSRF-Token (lo leen de <meta name="csrf-token">).
+
+function csrf_token()
+{
+  if (session_status() !== PHP_SESSION_ACTIVE) {
+    return '';
+  }
+  if (empty($_SESSION['csrf']) || !is_string($_SESSION['csrf'])) {
+    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+  }
+  return $_SESSION['csrf'];
+}
+
+/** Campo oculto para formularios HTML. */
+function csrf_field()
+{
+  return '<input type="hidden" name="csrf" value="' . e(csrf_token()) . '">';
+}
+
+/** ¿La petición trae el token correcto (cabecera X-CSRF-Token o campo POST "csrf")? */
+function csrf_valid()
+{
+  $enviado = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf'] ?? '');
+  $esperado = $_SESSION['csrf'] ?? '';
+  return is_string($enviado) && is_string($esperado) && $esperado !== '' && hash_equals($esperado, $enviado);
+}
+
+check_user_session();
 
 /** ¿Se superó el máximo de intentos de esta acción desde esta IP en la ventana dada? */
 function too_many_attempts($accion, $max, $segundos)
@@ -141,8 +383,12 @@ function save_uploaded_image(array $file, $subdir, $base = null)
   }
   $finfo = new finfo(FILEINFO_MIME_TYPE);
   $mime = $finfo->file($file['tmp_name']);
-  if (!isset(ALLOWED_IMAGE_MIME[$mime]) || @getimagesize($file['tmp_name']) === false) {
+  $medidas = @getimagesize($file['tmp_name']);
+  if (!isset(ALLOWED_IMAGE_MIME[$mime]) || $medidas === false) {
     throw new RuntimeException(t('Solo se permiten imágenes JPG, PNG, GIF o WEBP'));
+  }
+  if ($medidas[0] < 1 || $medidas[1] < 1 || $medidas[0] * $medidas[1] > MAX_IMAGE_PIXELS) {
+    throw new RuntimeException(t('La imagen tiene demasiados píxeles (máximo {mp} megapíxeles)', ['{mp}' => MAX_IMAGE_PIXELS / 1000000]));
   }
 
   $dir = ($base ?? __DIR__ . '/../view/assets/images') . '/' . trim($subdir, '/');
@@ -270,6 +516,11 @@ function watermarked_image($path, $original)
   }
   if (!extension_loaded('gd')) {
     throw new RuntimeException('GD no disponible');
+  }
+  // Fotos antiguas subidas antes del límite de píxeles: no se decodifican si son enormes
+  $medidas = @getimagesize($original);
+  if (!$medidas || $medidas[0] * $medidas[1] > MAX_IMAGE_PIXELS) {
+    throw new RuntimeException('Imagen no válida o con demasiados píxeles');
   }
   @ini_set('memory_limit', '512M');
 
@@ -422,6 +673,10 @@ function verify_captcha($token)
   }
   if (!is_string($token) || $token === '' || strlen($token) > 2048) {
     return false;
+  }
+  // Las claves de prueba de Cloudflare (1x00…, 2x00…, 3x00…) aprueban o rechazan siempre: no protegen nada
+  if (preg_match('/^[123]x0{10}/', TURNSTILE_SECRET) && !is_local_host()) {
+    logError('Turnstile: se están usando las claves de PRUEBA en ' . ($_SERVER['HTTP_HOST'] ?? '?') . '. Pon las reales en credentials.php.');
   }
   $ch = curl_init('https://challenges.cloudflare.com/turnstile/v0/siteverify');
   $opciones = [

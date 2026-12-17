@@ -2,13 +2,34 @@
 /**
  * Configuración general del proyecto.
  * Las credenciales de la base de datos NO van aquí: se leen de variables de entorno
- * (DB_HOST, DB_USER, DB_PASS, DB_NAME) o, si no existen, de config/credentials.php
- * (archivo excluido de git y bloqueado para el navegador).
+ * (DB_HOST, DB_USER, DB_PASS, DB_NAME...) o, si no existen, del archivo de credenciales
+ * que devuelve credentials_path() (excluido de git y, de preferencia, FUERA de la carpeta pública).
  */
 
 date_default_timezone_set('America/Bogota');
 
-$credenciales = is_file(__DIR__ . '/credentials.php') ? require __DIR__ . '/credentials.php' : [];
+/**
+ * Archivo de credenciales, en este orden:
+ *   1. el que indique la variable de entorno CREDENTIALS_FILE;
+ *   2. "divinas_config/credentials.php" junto a la carpeta del sitio (en el hosting: fuera de public_html);
+ *   3. config/credentials.php (ubicación antigua, dentro del sitio; solo se mantiene por compatibilidad).
+ */
+function credentials_path()
+{
+  $candidatos = array_filter([
+    getenv('CREDENTIALS_FILE') ?: null,
+    dirname(__DIR__, 2) . '/divinas_config/credentials.php',
+    __DIR__ . '/credentials.php',
+  ]);
+  foreach ($candidatos as $archivo) {
+    if (is_file($archivo)) {
+      return $archivo;
+    }
+  }
+  return null;
+}
+
+$credenciales = credentials_path() ? require credentials_path() : [];
 $secretos = [
   'DB_HOST' => 'localhost', 'DB_USER' => '', 'DB_PASS' => '', 'DB_NAME' => 'divinas',
   'DATA_KEY' => '',           // clave AES-256 en base64 para cifrar datos personales (¡guárdala con copia de seguridad!)
@@ -17,6 +38,13 @@ $secretos = [
   // Fotos y videos de las modelos: FUERA de la carpeta que actualiza el despliegue de git
   // (por defecto, "divinas_uploads" junto a la carpeta del sitio). Así un despliegue nunca los borra.
   'UPLOADS_DIR' => dirname(__DIR__, 2) . '/divinas_uploads',
+  // Dirección pública del sitio, p. ej. "https://divinasvip.com". Si está vacía se usa el dominio
+  // de la petición (validado). Evita que una cabecera Host falsa aparezca en los enlaces absolutos.
+  'SITE_URL' => '',
+  // Proxies de confianza (separados por comas): IPs o rangos CIDR, o la palabra "cloudflare".
+  // Solo si la petición llega desde uno de ellos se cree la IP real (CF-Connecting-IP / X-Forwarded-For)
+  // y el protocolo (X-Forwarded-Proto). Vacío = no hay proxy delante (se usa REMOTE_ADDR).
+  'TRUSTED_PROXIES' => '',
 ];
 foreach ($secretos as $clave => $defecto) {
   define($clave, getenv($clave) ?: ($credenciales[$clave] ?? $defecto));
@@ -45,6 +73,22 @@ define('ALLOWED_VIDEO_MIME', [
   'video/webm'      => 'webm',
   'video/quicktime' => 'mov',
 ]);
+
+// Fotos con más píxeles que esto se rechazan (una imagen pequeña en bytes pero enorme en píxeles
+// puede agotar la memoria al ponerle la marca de agua). 60 MP cubre las cámaras de celular comunes.
+define('MAX_IMAGE_PIXELS', 60000000);
+
+// Subidas sin iniciar sesión (formulario "Trabaja con nosotras"), por IP y por hora
+define('MAX_SUBIDAS_FOTOS_HORA', 30);   // 30 × 5 MB
+define('MAX_SUBIDAS_VIDEOS_HORA', 6);   // 6 × 50 MB
+
+// Sesiones de usuarios registrados
+define('SESSION_IDLE', 2 * 3600);       // se cierra tras 2 horas sin actividad
+define('SESSION_MAX', 12 * 3600);       // y como máximo 12 horas después de iniciar sesión
+
+// Contraseñas antiguas con MD5: se aceptan (y se convierten a bcrypt) solo hasta esta fecha.
+// Después, esas cuentas deben pedir al administrador una contraseña nueva.
+define('MD5_LEGACY_HASTA', '2027-03-31');
 
 // Edad mínima para registrarse como modelo
 define('EDAD_MINIMA', 18);

@@ -114,6 +114,11 @@ if (isset($_GET['actualizar'])) {
     }
     throw $e;
   }
+  // Un cambio de contraseña cierra las demás sesiones de ese usuario (su huella deja de coincidir).
+  // Si el administrador cambió la suya, su sesión actual sigue abierta.
+  if ($password !== '' && $id === (int) ($_SESSION['idusuario'] ?? 0)) {
+    $_SESSION['pwd_fp'] = password_fingerprint($hash);
+  }
   json_out(['success' => 1]);
 }
 

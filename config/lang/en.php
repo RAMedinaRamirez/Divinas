@@ -438,4 +438,9 @@ return [
   'Solo se permiten imágenes JPG, PNG, GIF o WEBP' => 'Only JPG, PNG, GIF or WEBP images are allowed',
   'No se pudo crear la carpeta de imágenes' => 'The image folder could not be created',
   'No se pudo guardar la imagen' => 'The image could not be saved',
+
+  // --- Seguridad (sesión, CSRF y límites de subida) ---
+  'Tu sesión caducó. Recarga la página e inténtalo de nuevo.' => 'Your session has expired. Reload the page and try again.',
+  'Ya subiste el máximo de archivos. Borra alguno o envía el formulario.' => 'You have reached the maximum number of files. Remove one or submit the form.',
+  'La imagen tiene demasiados píxeles (máximo {mp} megapíxeles)' => 'The image has too many pixels (maximum {mp} megapixels)',
 ];

@@ -9,7 +9,7 @@
  * Uso por SSH:      php sql/migrar_bd.php            (diagnóstico)
  *                   php sql/migrar_bd.php --aplicar  (ejecuta)
  * Uso por navegador (sin SSH):
- *   1. En config/credentials.php añade  'MIGRACION_TOKEN' => '<texto largo y aleatorio>',
+ *   1. En el archivo de credenciales (divinas_config/credentials.php, ver credentials_path()) añade  'MIGRACION_TOKEN' => '<texto largo y aleatorio>',
  *   2. Copia este archivo a la raíz del sitio (junto a index.php).
  *   3. Abre  https://tu-dominio/migrar_bd.php?token=<token>            (diagnóstico)
  *            https://tu-dominio/migrar_bd.php?token=<token>&aplicar=1  (ejecuta)
@@ -20,7 +20,8 @@ $base = is_file(__DIR__ . '/config/app.php') ? __DIR__ : dirname(__DIR__);
 $esCli = PHP_SAPI === 'cli';
 
 if (!$esCli) {
-  $cred = is_file($base . '/config/credentials.php') ? require $base . '/config/credentials.php' : [];
+  require_once $base . '/config/database.php'; // define credentials_path()
+  $cred = credentials_path() ? require credentials_path() : [];
   $token = (string) ($cred['MIGRACION_TOKEN'] ?? '');
   if (strlen($token) < 20 || !hash_equals($token, (string) ($_GET['token'] ?? ''))) {
     http_response_code(404);
@@ -154,7 +155,7 @@ if (columna('usuarios', 'rol')) {
   problema("no existe admin@divinasvip.com: después asigna el rol admin a tu usuario.");
 }
 $md5 = (int) valor('SELECT COUNT(*) FROM usuarios WHERE CHAR_LENGTH(password) = 32');
-if ($md5) { linea("  [INFO]      $md5 usuario(s) con contraseña MD5 antigua: se convierten solas a bcrypt al iniciar sesión."); }
+if ($md5) { linea("  [INFO]      $md5 usuario(s) con contraseña MD5 antigua: se convierten solas a bcrypt al iniciar sesión hasta el " . MD5_LEGACY_HASTA . "; después necesitan una contraseña nueva."); }
 
 // 3) Modelos
 linea('3) Modelos');
@@ -257,7 +258,7 @@ linea('6) Cifrado de documentos');
 try {
   data_key();
 } catch (RuntimeException $e) {
-  problema('DATA_KEY no está configurada en config/credentials.php: no se pueden cifrar los documentos.');
+  problema('DATA_KEY no está configurada en el archivo de credenciales: no se pueden cifrar los documentos.');
   $e = null;
 }
 $planos = (int) valor("SELECT COUNT(*) FROM modelos WHERE document <> '' AND document NOT LIKE 'enc1:%'");

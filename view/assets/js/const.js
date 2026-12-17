@@ -35,8 +35,14 @@ function esc(value) {
  *   api("api/models.php?insertar=1", {data})      -> POST JSON
  *   api("api/services.php?insertar=1", formData)  -> POST multipart
  */
+/** Token CSRF de la sesión (lo pone head.php en <meta name="csrf-token">). */
+function csrfToken() {
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  return meta ? meta.content : "";
+}
+
 async function api(path, body) {
-  const options = { credentials: "same-origin", headers: { Accept: "application/json" } };
+  const options = { credentials: "same-origin", headers: { Accept: "application/json", "X-CSRF-Token": csrfToken() } };
   if (body !== undefined) {
     options.method = "POST";
     if (body instanceof FormData) {

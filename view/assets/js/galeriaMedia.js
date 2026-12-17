@@ -119,6 +119,7 @@ class GaleriaMedia {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", "uploadimages.php");
       xhr.withCredentials = true;
+      xhr.setRequestHeader("X-CSRF-Token", csrfToken());
       xhr.upload.addEventListener("progress", (e) => {
         if (!e.lengthComputable) return;
         tarea.progreso = Math.round((e.loaded / e.total) * 100);
@@ -153,7 +154,7 @@ class GaleriaMedia {
     if (item.nuevo) {
       const fd = new FormData();
       fd.append("borrar", item.path);
-      fetch("uploadimages.php", { method: "POST", body: fd, credentials: "same-origin" }).catch(() => {});
+      fetch("uploadimages.php", { method: "POST", body: fd, credentials: "same-origin", headers: { "X-CSRF-Token": csrfToken() } }).catch(() => {});
     }
     this.render();
   }

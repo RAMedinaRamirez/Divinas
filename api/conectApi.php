@@ -29,11 +29,14 @@ function require_admin_api()
   }
 }
 
-/** Las operaciones que modifican datos solo se aceptan por POST. */
+/** Las operaciones que modifican datos solo se aceptan por POST y con el token CSRF de la sesión. */
 function require_post()
 {
   if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     json_out(['success' => 0, 'error' => t('Método no permitido')], 405);
+  }
+  if (!csrf_valid()) {
+    json_out(['success' => 0, 'error' => t('Tu sesión caducó. Recarga la página e inténtalo de nuevo.')], 403);
   }
 }
 

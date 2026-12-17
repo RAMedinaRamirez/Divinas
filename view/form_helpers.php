@@ -74,7 +74,7 @@ function media_uploader($id)
     <h3 class="media-list-title d-none" data-titulo="videos"><i class="bi bi-camera-video"></i><?= te('Videos') ?></h3>
     <ul class="media-grid" data-lista="videos"></ul>
   </div>
-  <script>window.MEDIA_LIMITS = <?= json_encode($limites) ?>;</script>
+  <script nonce="<?= e(csp_nonce()) ?>">window.MEDIA_LIMITS = <?= json_encode($limites) ?>;</script>
   <?php
 }
 

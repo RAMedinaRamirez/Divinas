@@ -21,6 +21,7 @@ function nav_active(...$pages)
   <meta name="description" content="<?= e($pageDescription) ?>">
   <meta name="theme-color" content="#0b0b0e">
   <meta name="rating" content="adult">
+  <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
   <title><?= e($pageTitle) ?></title>
   <link rel="icon" href="assets/images/favicon.ico">
   <?php foreach (array_keys(LANGS) as $code): ?>
@@ -35,7 +36,7 @@ function nav_active(...$pages)
   <link rel="stylesheet" href="<?= asset('assets/css/style.css') ?>">
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" integrity="sha384-C6RzsynM9kWDrMNeT87bh95OGNyZPhcTNXj1NW7RuBCsyN/o0jlpcV8Qyq46cDfL" crossorigin="anonymous"></script>
-  <script>
+  <script nonce="<?= e(csp_nonce()) ?>">
     window.APP = {
       whatsapp: <?= json_encode(WHATSAPP_NUMBER) ?>,
       isAdmin: <?= is_admin() ? 'true' : 'false' ?>,
@@ -96,7 +97,10 @@ function nav_active(...$pages)
       <div class="nav-actions d-flex flex-wrap align-items-center gap-2">
         <?php if (current_user()): ?>
           <span class="user-chip"><i class="bi bi-person-circle me-1"></i><?= e(current_user()) ?></span>
-          <a class="btn btn-ghost btn-sm" href="../controllers/logout.php"><i class="bi bi-box-arrow-right me-1"></i><?= te('Salir') ?></a>
+          <form action="../controllers/logout.php" method="post" class="d-inline m-0">
+            <?= csrf_field() ?>
+            <button type="submit" class="btn btn-ghost btn-sm"><i class="bi bi-box-arrow-right me-1"></i><?= te('Salir') ?></button>
+          </form>
         <?php else: ?>
           <a class="btn btn-ghost btn-sm" href="registro.php"><?= te('Ingresar') ?></a>
           <a class="btn btn-gold btn-sm" href="workus.php"><?= te('Trabaja con nosotras') ?></a>

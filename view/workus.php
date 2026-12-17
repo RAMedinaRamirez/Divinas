@@ -120,7 +120,7 @@ $o = OPCIONES_MODELO;
   </div>
 </section>
 
-<script>window.EDAD_MINIMA = <?= (int) EDAD_MINIMA ?>;</script>
+<script nonce="<?= e(csp_nonce()) ?>">window.EDAD_MINIMA = <?= (int) EDAD_MINIMA ?>;</script>
 <script src="<?= asset('assets/js/galeriaMedia.js') ?>"></script>
 <script src="<?= asset('assets/js/workus.js') ?>"></script>
 <?php include_once 'foot.php'; ?>

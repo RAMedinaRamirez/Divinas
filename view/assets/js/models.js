@@ -66,7 +66,11 @@ function otraPortada(img) {
   if (sig > 0 && sig < fotos.length) img.src = fotos[sig];
   else img.remove();
 }
-window.otraPortada = otraPortada;
+// El evento "error" de una imagen no burbujea: se escucha en fase de captura
+// (sin onerror="..." en el HTML, que la política de seguridad CSP bloquea)
+view.addEventListener("error", (e) => {
+  if (e.target instanceof HTMLImageElement && e.target.dataset.model) otraPortada(e.target);
+}, true);
 
 function render() {
   const texto = filtroNombre.value.trim().toLowerCase();
@@ -96,7 +100,7 @@ function render() {
       <div class="col-6 col-md-4 col-xl-3">
         <button type="button" class="model-card" data-id="${Number(m.idModel)}" aria-label="${esc(t("Ver perfil de {nombre}", { nombre: m.name }))}">
           <span class="no-photo"><i class="bi bi-person"></i></span>
-          ${img ? `<img src="${esc(img)}" alt="${esc(m.name)}" loading="lazy" draggable="false" data-model="${Number(m.idModel)}" onerror="otraPortada(this)">` : ""}
+          ${img ? `<img src="${esc(img)}" alt="${esc(m.name)}" loading="lazy" draggable="false" data-model="${Number(m.idModel)}">` : ""}
           ${Number(m.money) ? `<span class="chip chip-gold price-tag">${esc(formatCOP(m.money))}</span>` : ""}
           ${videos(m).length ? `<span class="chip video-tag" title="${esc(t("Tiene videos"))}"><i class="bi bi-camera-video-fill"></i>${videos(m).length}</span>` : ""}
           <div class="overlay-info">
